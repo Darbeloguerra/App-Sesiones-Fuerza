@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronLeft, Heart, Play, Plus, Trash2, Dumbbell, Target, Zap, RefreshCw, Activity, TrendingUp, ClipboardList } from "lucide-react";
+import { ChevronLeft, Heart, Play, Plus, Pencil, Trash2, Dumbbell, Target, Zap, RefreshCw, Activity, TrendingUp, ClipboardList } from "lucide-react";
 import { ds, dsF, dsR, dsSh, DsButton, DsInput } from "../core/designSystem.jsx";
 import { useAnchoVentana } from "../core/layout.jsx";
 import { LoadingBlock, VideoEmbed, TagChipReal, campoSelectReal, TAGS_DESCRIPTIVOS_BIBLIOTECA, TAGS_MOVILIDAD, SelectorZonaRegion, zonaDeTags, regionDeTags, tagsDeZonaRegion } from "../core/components.jsx";
@@ -23,6 +23,7 @@ import {
 import { todayStr, fmtHaceDias } from "../calc/fechas.js";
 import { DisenoSesionReal } from "./DisenoSesion.jsx";
 import { ListaPlantillasReal } from "./BibliotecaSesiones.jsx";
+import { GridConPanel, TarjetaBiblioteca, PanelAncho, TituloTarjeta, PastillaTarjeta, metaTarjeta, AccionesTarjeta, BotonIcono } from "./bibliotecaTarjetas.jsx";
 import { ListaEnlacesVideoReal, BotonSubirVideo } from "./SubidaVideos.jsx";
 
 const BLOQUES_BIBLIOTECA = ["Fuerza", "Específicas", "Core", "Movilidad", "Preventivo", "Resistencia"];
@@ -642,7 +643,21 @@ function TarjetaPlantillaBibliotecaReal({ plantilla, onAbrir, grupo }) {
 // nombre puesto por el entrenador) y los editores reales (DisenoSesionReal /
 // editor) para Editar/Asignar — no se inventa ningún
 // flujo nuevo de guardado ni de asignación.
-function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
+// Selector de biblioteca para las pantallas de detalle y de edición de una
+// sesión. En la lista de sesiones va dentro de la tarjeta de filtros.
+function SelectorBibliotecaSuelto({ onCambiar }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 14, width: 200 }}>
+      <span style={{ fontFamily: dsF.mono, fontSize: 10, color: ds.inkMuted }}>BIBLIOTECA</span>
+      <select value="sesiones" onChange={(e) => onCambiar(e.target.value)} style={campoSelectReal({ maxWidth: 200 })}>
+        <option value="ejercicios">Ejercicios</option>
+        <option value="sesiones">Sesiones</option>
+      </select>
+    </label>
+  );
+}
+
+function VistaSesionesBibliotecaReal({ onAbrirModulo, onCambiarBiblioteca }) {
   const { loaded, sesiones, tareas, ejercicios, retry } = useBootstrapProgramacion();
   const [plantillaSelId, setPlantillaSelId] = useState(null);
   const [modoEditor, setModoEditor] = useState(null); // null | "editar" | "asignar"
@@ -679,6 +694,8 @@ function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
     const EditorComponent = DisenoSesionReal;
     const cerrar = () => setModoEditor(null);
     return (
+      <>
+      <SelectorBibliotecaSuelto onCambiar={onCambiarBiblioteca} />
       <EditorComponent
         sesionExistente={modoEditor === "editar" ? plantillaSel : undefined}
         plantilla={modoEditor === "asignar" ? plantillaSel : undefined}
@@ -690,6 +707,7 @@ function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
           if (modoEditor === "asignar") setPlantillaSelId(null);
         }}
       />
+      </>
     );
   }
 
@@ -702,6 +720,7 @@ function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
     const esPct1rm = primeraTarea?.modo_carga === "pct1rm";
     return (
       <div>
+        <SelectorBibliotecaSuelto onCambiar={onCambiarBiblioteca} />
         <button
           onClick={() => setPlantillaSelId(null)}
           style={{ display: "flex", alignItems: "center", gap: 5, background: "transparent", border: "none", color: ds.inkSecondary, fontSize: 12.5, fontWeight: 600, cursor: "pointer", padding: 0, marginBottom: 16 }}
@@ -793,6 +812,7 @@ function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
         setModoEditor("editar");
       }}
       onNueva={() => onAbrirModulo && onAbrirModulo("diseno")}
+      onCambiarBiblioteca={onCambiarBiblioteca}
       onRefrescar={retry}
     />
   );
@@ -801,31 +821,6 @@ function VistaSesionesBibliotecaReal({ onAbrirModulo }) {
 // Lista con el aspecto de la biblioteca de sesiones: secciones por bloque y filas
 // de acordeón. Al abrir una fila aparecen su vídeo (enlace o subida), sus
 // variantes y las acciones.
-
-function PastillaEj({ children, color, bloque }) {
-  return (
-    <span
-      style={{
-        height: 21,
-        padding: "0 8px",
-        borderRadius: 7,
-        border: `1px solid ${bloque ? ds.accentBorderSubtle : ds.border}`,
-        background: bloque ? ds.accentSubtle : "transparent",
-        color: bloque ? ds.accent : ds.inkSecondary,
-        fontFamily: bloque ? undefined : dsF.mono,
-        fontSize: 11,
-        fontWeight: 600,
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 5,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {color && <span style={{ width: 7, height: 7, borderRadius: "50%", background: color }} />}
-      {children}
-    </span>
-  );
-}
 
 function CampoVideoEj({ ejercicio, onGuardarVideo }) {
   const [borrador, setBorrador] = useState(null);
@@ -854,106 +849,62 @@ function CampoVideoEj({ ejercicio, onGuardarVideo }) {
 }
 
 
-function FilaEjercicio({ matriz, variantes, abierta, onToggle, onEditar, onToggleFavorito, onGuardarVideo, onCrearVariante }) {
-  const [menu, setMenu] = useState(false);
+function TarjetaEjercicio({ matriz, variantes, abierta, onToggle, onEditar, onToggleFavorito, onCrearVariante }) {
   const color = BLOQUE_COLOR_REAL[matriz.bloque] || ds.chart2;
+  const Icono = BLOQUE_ICONO_REAL[matriz.bloque] || Dumbbell;
   const conVideo = tieneVideoEjercicio(matriz);
   const zonas = (matriz.tags_descriptivos || []).join(", ");
   return (
-    <div style={{ position: "relative" }}>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={abierta}
-        onClick={onToggle}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onToggle(); }
-        }}
-        style={{
-          position: "relative",
-          display: "grid",
-          gridTemplateColumns: "34px minmax(0,1fr) auto 34px 18px",
-          alignItems: "center",
-          gap: 8,
-          padding: abierta ? "7px 7px 7px 5px" : "8px 8px 8px 6px",
-          background: abierta ? ds.accentSubtle : ds.surface,
-          border: abierta ? `2px solid ${ds.accent}` : `1px solid ${ds.border}`,
-          borderRadius: abierta ? `${dsR.lg || 11}px ${dsR.lg || 11}px 0 0` : dsR.lg || 11,
-          cursor: "pointer",
-          textAlign: "left",
-        }}
-      >
-        <button
-          type="button"
-          aria-label={matriz.favorito ? "Quitar de favoritos" : "Marcar como favorito"}
-          aria-pressed={!!matriz.favorito}
-          onClick={(e) => { e.stopPropagation(); onToggleFavorito(matriz); }}
-          style={{ width: 34, height: 34, border: 0, background: "transparent", color: matriz.favorito ? ds.accent : ds.inkMuted, fontSize: 18, lineHeight: 1, cursor: "pointer", padding: 0 }}
-        >
-          {matriz.favorito ? "★" : "☆"}
-        </button>
-        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: ds.ink, overflowWrap: "anywhere" }}>{matriz.nombre}</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <PastillaEj bloque color={color}>{matriz.bloque}</PastillaEj>
-            {zonas && <PastillaEj>{zonas}</PastillaEj>}
-            {matriz.lateralidad && <PastillaEj>{matriz.lateralidad}</PastillaEj>}
-          </div>
-        </div>
-        <div style={{ textAlign: "right", fontSize: 12, color: ds.inkSecondary, display: "flex", flexDirection: "column", gap: 1 }}>
-          <b style={{ color: conVideo ? ds.success : ds.warning }}>{conVideo ? "Con vídeo" : "Sin vídeo"}</b>
-          {variantes.length > 0 && <span style={{ fontSize: 11.5 }}>{variantes.length} {variantes.length === 1 ? "variante" : "variantes"}</span>}
-        </div>
-        <button
-          type="button"
-          aria-label="Más acciones"
-          aria-expanded={menu}
-          onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}
-          style={{ width: 34, height: 34, borderRadius: dsR.md, border: `1px solid ${ds.border}`, background: "transparent", color: ds.inkSecondary, fontSize: 16, cursor: "pointer", padding: 0 }}
-        >
-          ⋯
-        </button>
-        <span aria-hidden="true" style={{ color: abierta ? ds.accent : ds.inkMuted, fontSize: 13, textAlign: "center" }}>{abierta ? "▴" : "▾"}</span>
-        {menu && (
-          <div role="menu" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", right: 34, top: 44, zIndex: 20, background: ds.bgElevated, border: `1px solid ${ds.border}`, borderRadius: 10, padding: 4, display: "flex", flexDirection: "column", minWidth: 200, boxShadow: dsSh.elevation3 }}>
-            {[
-              ["Editar ejercicio", () => onEditar(matriz)],
-              ["Añadir variante", () => onCrearVariante(matriz)],
-              ["Ver vídeo y variantes", onToggle],
-            ].map(([t, fn]) => (
-              <button key={t} type="button" role="menuitem" onClick={() => { setMenu(false); fn(); }} style={{ height: 38, padding: "0 12px", border: 0, borderRadius: 8, background: "transparent", color: ds.ink, fontSize: 13, fontWeight: 600, textAlign: "left", cursor: "pointer" }}>
-                {t}
-              </button>
-            ))}
-          </div>
-        )}
+    <TarjetaBiblioteca abierta={abierta}>
+      <div style={{ borderRadius: dsR.lg, overflow: "hidden" }}>
+        <MiniaturaEjercicioReal ejercicio={matriz} color={color} Icono={Icono} variantesCount={variantes.length} personalizado={matriz.es_personalizado !== false} />
       </div>
-      {abierta && (
-        <div style={{ border: `2px solid ${ds.accent}`, borderTop: `1px solid ${ds.border}`, borderRadius: `0 0 ${dsR.lg || 11}px ${dsR.lg || 11}px`, background: ds.surface, padding: 12, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={etiquetaMonoEj}>Vídeo</span>
-            <CampoVideoEj ejercicio={matriz} onGuardarVideo={onGuardarVideo} />
+      <TituloTarjeta favorita={!!matriz.favorito} onFav={() => onToggleFavorito(matriz)} etiquetaFav={matriz.favorito ? "Quitar de favoritos" : "Marcar como favorito"}>
+        {matriz.nombre}
+      </TituloTarjeta>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+        <PastillaTarjeta color={color}>{matriz.bloque}</PastillaTarjeta>
+        {zonas && <PastillaTarjeta>{zonas}</PastillaTarjeta>}
+        {matriz.lateralidad && <PastillaTarjeta>{matriz.lateralidad}</PastillaTarjeta>}
+      </div>
+      <div style={metaTarjeta}>
+        <b style={{ fontWeight: 700, color: conVideo ? ds.success : ds.warning }}>{conVideo ? "Con vídeo" : "Sin vídeo"}</b>
+      </div>
+      <AccionesTarjeta abierta={abierta} onAbrir={onToggle}>
+        <BotonIcono titulo="Editar ejercicio" onClick={() => onEditar(matriz)} />
+        <BotonIcono titulo="Añadir variante" onClick={() => onCrearVariante(matriz)}>
+          <Plus size={16} />
+        </BotonIcono>
+      </AccionesTarjeta>
+    </TarjetaBiblioteca>
+  );
+}
+
+function PanelEjercicio({ matriz, variantes, onEditar, onGuardarVideo, onCrearVariante }) {
+  return (
+    <PanelAncho>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span style={etiquetaMonoEj}>Vídeo</span>
+        <CampoVideoEj ejercicio={matriz} onGuardarVideo={onGuardarVideo} />
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <span style={etiquetaMonoEj}>Variantes</span>
+        {variantes.length === 0 && <div style={{ fontSize: 12.5, color: ds.inkMuted }}>Sin variantes.</div>}
+        {variantes.map((v) => (
+          <div key={v.id} style={{ border: `1px solid ${ds.border}`, background: ds.surfaceRaised, borderRadius: dsR.md, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: ds.ink }}>↳ {v.nombre}</span>
+              <button type="button" onClick={() => onEditar(v)} style={{ ...botonSecEj, height: 32 }}>Editar</button>
+            </div>
+            <CampoVideoEj ejercicio={v} onGuardarVideo={onGuardarVideo} />
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span style={etiquetaMonoEj}>Variantes</span>
-            {variantes.length === 0 && <div style={{ fontSize: 12.5, color: ds.inkMuted }}>Sin variantes.</div>}
-            {variantes.map((v) => (
-              <div key={v.id} style={{ border: `1px solid ${ds.border}`, background: ds.surfaceRaised, borderRadius: dsR.md, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 13.5, fontWeight: 600, color: ds.ink }}>↳ {v.nombre}</span>
-                  <button type="button" onClick={() => onEditar(v)} style={{ ...botonSecEj, height: 32 }}>Editar</button>
-                </div>
-                <CampoVideoEj ejercicio={v} onGuardarVideo={onGuardarVideo} />
-              </div>
-            ))}
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => onCrearVariante(matriz)} style={botonSecEj}>+ Variante</button>
-            <button type="button" onClick={() => onEditar(matriz)} style={botonSecEj}>Editar ejercicio</button>
-          </div>
-        </div>
-      )}
-    </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" onClick={() => onCrearVariante(matriz)} style={botonSecEj}>+ Variante</button>
+        <button type="button" onClick={() => onEditar(matriz)} style={botonSecEj}>Editar ejercicio</button>
+      </div>
+    </PanelAncho>
   );
 }
 
@@ -962,34 +913,38 @@ function FilasEjerciciosReal({ familias, onEditar, onToggleFavorito, onGuardarVi
   const orden = BLOQUES_BIBLIOTECA;
   const secciones = [...new Set(familias.map((f) => f.matriz.bloque || "Sin bloque"))]
     .sort((a, b) => (orden.indexOf(a) < 0 ? 99 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 99 : orden.indexOf(b)))
-    .map((bloque) => ({ bloque, items: familias.filter((f) => (f.matriz.bloque || "Sin bloque") === bloque) }));
+    .map((bloque) => ({ bloque, items: familias.filter((f) => (f.matriz.bloque || "Sin bloque") === bloque).map((f) => ({ ...f, id: f.matriz.id })) }));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       {secciones.map((s) => (
-        <div key={s.bloque} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <div key={s.bloque}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "16px 2px 8px" }}>
             <h2 style={{ margin: 0, fontFamily: dsF.display, fontSize: 14, fontWeight: 700 }}>{s.bloque}</h2>
             <span style={{ fontSize: 12, color: ds.inkMuted }}>{s.items.length}</span>
           </div>
-          {s.items.map(({ matriz, variantes }) => (
-            <FilaEjercicio
-              key={matriz.id}
-              matriz={matriz}
-              variantes={variantes}
-              abierta={abiertoId === matriz.id}
-              onToggle={() => setAbiertoId((a) => (a === matriz.id ? null : matriz.id))}
-              onEditar={onEditar}
-              onToggleFavorito={onToggleFavorito}
-              onGuardarVideo={onGuardarVideo}
-              onCrearVariante={onCrearVariante}
-            />
-          ))}
+          <GridConPanel
+            items={s.items}
+            abiertoId={abiertoId}
+            renderTarjeta={({ matriz, variantes }) => (
+              <TarjetaEjercicio
+                matriz={matriz}
+                variantes={variantes}
+                abierta={abiertoId === matriz.id}
+                onToggle={() => setAbiertoId((a) => (a === matriz.id ? null : matriz.id))}
+                onEditar={onEditar}
+                onToggleFavorito={onToggleFavorito}
+                onCrearVariante={onCrearVariante}
+              />
+            )}
+            renderPanel={({ matriz, variantes }) => (
+              <PanelEjercicio matriz={matriz} variantes={variantes} onEditar={onEditar} onGuardarVideo={onGuardarVideo} onCrearVariante={onCrearVariante} />
+            )}
+          />
         </div>
       ))}
     </div>
   );
 }
-
 
 const tieneVideoEjercicio = (e) => !!(e.gif_url || Object.values(e.videos_variantes || {}).some(Boolean));
 
@@ -1095,17 +1050,8 @@ export function BibliotecaEjerciciosReal({ onBack, onAbrirModulo, onCerrarSesion
   return (
     <PantallaEntrenadorAncha activo="biblioteca" onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion}>
       <div>
-        {vistaPrincipal === "sesiones" && (
-        <label style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 14, width: 200 }}>
-          <span style={{ fontFamily: dsF.mono, fontSize: 10, color: ds.inkMuted }}>BIBLIOTECA</span>
-          <select value={vistaPrincipal} onChange={(e) => setVistaPrincipal(e.target.value)} style={campoSelectReal({ maxWidth: 200 })}>
-            <option value="ejercicios">Ejercicios</option>
-            <option value="sesiones">Sesiones</option>
-          </select>
-        </label>
-        )}
         {vistaPrincipal === "sesiones" ? (
-          <VistaSesionesBibliotecaReal onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion} />
+          <VistaSesionesBibliotecaReal onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion} onCambiarBiblioteca={setVistaPrincipal} />
         ) : panelAbierto ? (
           <PanelNuevoEjercicioReal
             categorias={categorias}
