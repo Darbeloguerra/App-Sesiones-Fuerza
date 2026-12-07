@@ -31,6 +31,11 @@ import {
   cmjVentanasMicrociclo,
   cmjMicroDeFecha,
   CMJ_METRICS,
+  cmjProgBase,
+  cmjProgRuido,
+  cmjProgVariable,
+  cmjProgJugador,
+  cmjProgPerfil,
 } from "./cmj.js";
 
 test("cmjNum: formato europeo (coma decimal, punto de miles), vacíos y '---'", () => {
@@ -243,4 +248,69 @@ test("cmjComparacionManual: calcula la diferencia contra el test elegido con los
   assert.equal(alt.delta, -15);
   assert.equal(alt.status, "red");
   assert.equal(r.status, "red");
+});
+
+test("cmjBuildPlayers: el Inicio nuevo se compara contra el anterior (nunca al revés), aunque un microciclo tenga otro día con fecha anterior", () => {
+  const microciclos = [
+    { id: "m10", numero: "10", inicio: "2026-11-25" },
+    // microciclo nuevo con un MD+1 puesto con fecha anterior al Inicio del Nº10
+    { id: "m11", numero: "11", inicio: "2026-11-30", md1: "2026-11-20" },
+  ];
+  const f = (dateKey, altura) => ({ jugadorId: "j1", nombre: "Ana", dateKey, date: `${dateKey}T10:00:00.000Z`, altura, kineticsValid: true, peso: 60, fuerza: 1200, potencia: 2400, velocidad: 2.8 });
+  const { players } = cmjBuildPlayers([f("2026-11-25", 35.6), f("2026-11-30", 36.7)], microciclos, 6, 12, false, "");
+  const rec = players[0].lastMicro.recuperacion;
+  assert.equal(rec.contraFecha, "2026-11-25");
+  assert.equal(rec.metrics.altura.base, 35.6);
+  assert.equal(rec.metrics.altura.actual, 36.7);
+  assert.ok(rec.metrics.altura.delta > 0);
+});
+
+test("cmjProgBase: media de los n primeros valores", () => {
+  assert.equal(cmjProgBase([10, 20, 30, 40], 1), 10);
+  assert.equal(cmjProgBase([10, 20, 30, 40], 3), 20);
+  assert.equal(cmjProgBase([10, 20], 3), 15);
+  assert.equal(cmjProgBase([], 1), null);
+});
+
+const progJugador = (alturas) => {
+  const f = (i, altura) => ({ jugadorId: "j1", nombre: "Ana", dateKey: `2026-0${i + 1}-10`, date: `2026-0${i + 1}-10T10:00:00.000Z`, altura, kineticsValid: true, peso: 60, fuerza: 1200, potencia: 2400, velocidad: Math.sqrt(2 * 9.81 * altura / 100) });
+  const micro = alturas.map((_, i) => ({ id: `m${i}`, numero: String(i + 1), inicio: `2026-0${i + 1}-10` }));
+  return cmjBuildPlayers(alturas.map((a, i) => f(i, a)), micro, 6, 12, false, "").players[0];
+};
+
+test("cmjProgVariable: solo Inicios, % frente a la línea base y estado según el ruido", () => {
+  const p = progJugador([40, 40.4, 41, 43]); // +7,5 % sobre el primer Inicio, ruido general 6 %
+  const v = cmjProgVariable(p, "altura", 1);
+  assert.equal(v.n, 4);
+  assert.equal(v.base, 40);
+  assert.equal(v.ultimo, 43);
+  assert.ok(Math.abs(v.d - 7.5) < 1e-9);
+  assert.equal(v.mejor, 43);
+  assert.equal(v.estado, "m");
+  assert.ok(Math.abs(v.vsAnterior - ((43 - 41) / 41) * 100) < 1e-9);
+});
+
+test("cmjProgVariable: dentro del ruido es estable, por debajo es baja y con menos de 3 Inicios no hay estado", () => {
+  assert.equal(cmjProgVariable(progJugador([40, 40.5, 40.8, 41]), "altura", 1).estado, "e");
+  assert.equal(cmjProgVariable(progJugador([40, 39, 38, 37]), "altura", 1).estado, "b");
+  const poco = cmjProgVariable(progJugador([40, 45]), "altura", 1);
+  assert.equal(poco.estado, "n");
+  assert.ok(poco.d > 0);
+});
+
+test("cmjProgRuido: la velocidad usa la mitad del ruido de la altura", () => {
+  const p = progJugador([40, 41, 42, 43]);
+  assert.equal(cmjProgRuido(p, "altura").pct, 6);
+  assert.equal(cmjProgRuido(p, "velocidad").pct, 3);
+});
+
+test("cmjProgPerfil: media de los jugadores con 3 o más Inicios y perfil individual", () => {
+  const a = cmjProgJugador(progJugador([40, 41, 42, 44]), 1);
+  const poco = cmjProgJugador(progJugador([40, 50]), 1);
+  const solo = cmjProgPerfil([a]);
+  assert.ok(Math.abs(solo.ult[0] - 10) < 1e-9);
+  assert.equal(solo.n, 1);
+  const equipo = cmjProgPerfil([a, poco]);
+  assert.equal(equipo.n, 1);
+  assert.ok(Math.abs(equipo.ult[0] - 10) < 1e-9);
 });
