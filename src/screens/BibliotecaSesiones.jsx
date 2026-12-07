@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { FileText } from "lucide-react";
 import { ds, dsF, dsR, DsButton, DsInput } from "../core/designSystem.jsx";
 import { useAnchoVentana, AnchoForzadoContext } from "../core/layout.jsx";
 import {
@@ -11,6 +12,7 @@ import {
   invalidateBootstrapCache,
 } from "../core/hooks.js";
 import { todayStr, fmtHaceDias } from "../calc/fechas.js";
+import { GridConPanel, TarjetaBiblioteca, PanelAncho, TituloTarjeta, PastillaTarjeta, metaTarjeta, AccionesTarjeta, BotonIcono } from "./bibliotecaTarjetas.jsx";
 import { OBJETIVOS_SESION, avisoDeTarea } from "../calc/guiaObjetivo.js";
 import { estimarBloqueTareasSeg } from "../calc/duracionTarea.js";
 import { formatearMinutosDiseno } from "../calc/tiempoDisponible.js";
@@ -111,139 +113,89 @@ function Chip({ activo, onClick, children, ...resto }) {
   );
 }
 
-function Pastilla({ children, tipo, color }) {
-  return (
-    <span
-      style={{
-        height: 21,
-        padding: "0 8px",
-        borderRadius: 7,
-        border: `1px solid ${tipo ? ds.accentBorderSubtle : ds.border}`,
-        background: tipo ? ds.accentSubtle : "transparent",
-        color: tipo ? ds.accent : ds.inkSecondary,
-        fontFamily: tipo ? undefined : dsF.mono,
-        fontSize: 11,
-        fontWeight: 600,
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 5,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {color && <span style={{ width: 7, height: 7, borderRadius: "50%", background: color }} />}
-      {children}
-    </span>
-  );
-}
-
 const etiquetaUso = (g) =>
   g.nUsos ? `${fmtHaceDias(g.ultima)} · ${g.nUsos} ${g.nUsos === 1 ? "uso" : "usos"}` : g.proxima ? "planificada, sin usar" : "sin usar todavía";
 
 const fechaLarga = (f) => new Date(`${f}T00:00:00`).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
 
 // ---------------------------------------------------------------------------
-// Fila de la lista (acordeón)
+// Tarjeta de la lista
 // ---------------------------------------------------------------------------
-function FilaPlantilla({ g, d, abierta, onToggle, onFav, onDetalle, onDiseno }) {
-  const [menu, setMenu] = useState(false);
-  const md = mdDe(g);
-  const n = (g.rep.tareas || []).length;
+// Tira con los bloques de la sesión, proporcional al número de tareas de cada
+// uno (en el orden en que aparecen).
+function TiraBloques({ tareas }) {
+  const orden = [];
+  const cuenta = {};
+  tareas.forEach((t) => {
+    const b = t.bloque_sesion || "Sin bloque";
+    if (!(b in cuenta)) {
+      cuenta[b] = 0;
+      orden.push(b);
+    }
+    cuenta[b] += 1;
+  });
+  const total = tareas.length;
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-expanded={abierta}
-      onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
-      style={{
-        position: "relative",
-        display: "grid",
-        gridTemplateColumns: "34px minmax(0,1fr) auto 34px 18px",
-        alignItems: "center",
-        gap: 8,
-        padding: abierta ? "7px 7px 7px 5px" : "8px 8px 8px 6px",
-        background: abierta ? ds.accentSubtle : ds.surface,
-        border: abierta ? `2px solid ${ds.accent}` : `1px solid ${ds.border}`,
-        borderRadius: abierta ? `${dsR.lg || 11}px ${dsR.lg || 11}px 0 0` : dsR.lg || 11,
-        cursor: "pointer",
-        textAlign: "left",
-      }}
-    >
-      <button
-        type="button"
-        aria-label={d.fav ? "Quitar de favoritas" : "Marcar como favorita"}
-        aria-pressed={d.fav}
-        onClick={(e) => {
-          e.stopPropagation();
-          onFav();
-        }}
-        style={{ width: 34, height: 34, border: 0, background: "transparent", color: d.fav ? ds.accent : ds.inkMuted, fontSize: 18, lineHeight: 1, cursor: "pointer", padding: 0 }}
-      >
-        {d.fav ? "★" : "☆"}
-      </button>
-      <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: ds.ink, overflowWrap: "anywhere" }}>{g.nombre}</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <Pastilla tipo color={COLOR_TIPO[d.tipo] || ds.inkMuted}>
-            {d.tipo}
-          </Pastilla>
-          {md && md !== "Sin MD" && <Pastilla>{md}</Pastilla>}
-        </div>
-      </div>
-      <div style={{ textAlign: "right", fontSize: 12, color: ds.inkSecondary, display: "flex", flexDirection: "column", gap: 1 }}>
-        <span>
-          <b style={{ color: ds.ink }}>
-            {n} {n === 1 ? "tarea" : "tareas"}
-          </b>
-        </span>
-        <span style={{ fontSize: 11.5 }}>{etiquetaUso(g)}</span>
-      </div>
-      <button
-        type="button"
-        aria-label="Más acciones"
-        aria-expanded={menu}
-        onClick={(e) => {
-          e.stopPropagation();
-          setMenu((v) => !v);
-        }}
-        style={{ width: 34, height: 34, borderRadius: dsR.md, border: `1px solid ${ds.border}`, background: "transparent", color: ds.inkSecondary, fontSize: 16, cursor: "pointer", padding: 0 }}
-      >
-        ⋯
-      </button>
-      <span aria-hidden="true" style={{ color: abierta ? ds.accent : ds.inkMuted, fontSize: 13, textAlign: "center" }}>
-        {abierta ? "▴" : "▾"}
-      </span>
-      {menu && (
-        <div
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: "absolute", right: 34, top: 44, zIndex: 20, background: ds.bgElevated, border: `1px solid ${ds.border}`, borderRadius: 10, padding: 4, display: "flex", flexDirection: "column", minWidth: 200, boxShadow: "0 12px 28px rgba(0,0,0,0.45)" }}
-        >
-          {[
-            ["Ver detalle y uso", onDetalle],
-            ["Abrir en el diseñador", onDiseno],
-          ].map(([t, fn]) => (
-            <button
-              key={t}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(false);
-                fn();
-              }}
-              style={{ height: 38, padding: "0 12px", border: 0, borderRadius: 8, background: "transparent", color: ds.ink, fontSize: 13, fontWeight: 600, textAlign: "left", cursor: "pointer" }}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+    <div style={{ display: "flex", gap: 2, aspectRatio: "16 / 7", borderRadius: dsR.lg, overflow: "hidden", background: ds.canvas }}>
+      {orden.length === 0 && <div style={{ flex: 1, background: ds.surfaceRaised }} />}
+      {orden.map((b) => {
+        const c = COLOR_TIPO[b] || ds.inkMuted;
+        return (
+          <div
+            key={b}
+            style={{
+              flex: cuenta[b],
+              minWidth: 0,
+              background: `${c}66`,
+              borderBottom: `3px solid ${c}`,
+              display: "flex",
+              alignItems: "flex-end",
+              padding: "6px 7px",
+              fontFamily: dsF.mono,
+              fontSize: 9.5,
+              fontWeight: 700,
+              letterSpacing: "0.04em",
+              textTransform: "uppercase",
+              color: "#fff",
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {cuenta[b] / total > 0.18 ? b : ""}
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+function TarjetaPlantilla({ g, d, abierta, resaltada, onToggle, onFav, onDetalle, onDiseno }) {
+  const md = mdDe(g);
+  const tareas = g.rep.tareas || [];
+  const n = tareas.length;
+  return (
+    <TarjetaBiblioteca abierta={abierta} resaltada={resaltada}>
+      <TiraBloques tareas={tareas} />
+      <TituloTarjeta favorita={d.fav} onFav={onFav} etiquetaFav={d.fav ? "Quitar de favoritas" : "Marcar como favorita"}>
+        {g.nombre}
+      </TituloTarjeta>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+        <PastillaTarjeta color={COLOR_TIPO[d.tipo] || ds.inkMuted}>{d.tipo}</PastillaTarjeta>
+        {md && md !== "Sin MD" && <PastillaTarjeta>{md}</PastillaTarjeta>}
+      </div>
+      <div style={metaTarjeta}>
+        <b style={{ fontWeight: 700 }}>
+          {n} {n === 1 ? "tarea" : "tareas"}
+        </b>{" "}
+        · {etiquetaUso(g)}
+      </div>
+      <AccionesTarjeta abierta={abierta} onAbrir={onToggle}>
+        <BotonIcono titulo="Ver detalle y uso" onClick={onDetalle}>
+          <FileText size={16} />
+        </BotonIcono>
+        <BotonIcono titulo="Abrir en el diseñador" onClick={onDiseno} />
+      </AccionesTarjeta>
+    </TarjetaBiblioteca>
   );
 }
 
@@ -646,7 +598,7 @@ function PanelAsignar({ g, activos, grupos, asig, setAsig, onAsignar, ocupado, r
 // ---------------------------------------------------------------------------
 // Pantalla
 // ---------------------------------------------------------------------------
-export function ListaPlantillasReal({ plantillas, players, grupos, onDetalle, onEditar, onNueva, onRefrescar }) {
+export function ListaPlantillasReal({ plantillas, players, grupos, onDetalle, onEditar, onNueva, onRefrescar, onCambiarBiblioteca }) {
   const ancho = useAnchoVentana();
   const dosColumnas = ancho >= 1000;
   const [metaRaw, saveMeta, metaCargada] = useConfigValue(CLAVE_CONFIG);
@@ -741,46 +693,53 @@ export function ListaPlantillasReal({ plantillas, players, grupos, onDetalle, on
     setTimeout(() => setAviso(""), 5000);
   };
 
-  const fila = (g) => {
+  const abiertaId = abierta ? (lista.find((g) => claveNombre(g.nombre) === abierta) || {}).id ?? null : null;
+  const renderTarjeta = (g) => {
     const k = claveNombre(g.nombre);
     const d = describirPlantilla(g, meta);
-    const esAbierta = abierta === k;
     return (
-      <div key={g.id} style={{ display: "flex", flexDirection: "column", outline: nuevaClave === k ? `2px solid ${ds.success}` : "none", borderRadius: 12 }}>
-        <FilaPlantilla g={g} d={d} abierta={esAbierta} onToggle={() => alternarFila(g)} onFav={() => clasificar(g, { fav: !d.fav })} onDetalle={() => onDetalle(g.id)} onDiseno={() => onEditar(g.id)} />
-        {esAbierta && (
-          <div
-            style={{
-              background: ds.surface,
-              border: `2px solid ${ds.accent}`,
-              borderTop: 0,
-              borderRadius: `0 0 ${dsR.lg || 11}px ${dsR.lg || 11}px`,
-              padding: 14,
-              display: "grid",
-              gridTemplateColumns: dosColumnas ? "minmax(0, 1.25fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
-              gap: 20,
-              alignItems: "start",
-            }}
-          >
-            <EditorSesion
-              key={`${g.id}-${(g.rep.tareas || []).length}`}
-              g={g}
-              d={d}
-              tipoInicial={d.tipo === SIN_TIPO ? "" : d.tipo}
-              guardando={!!copia}
-              errorGuardado={errorCopia}
-              existentes={nombres}
-              onGuardarCopia={(datos) => guardarCopia(g, datos)}
-            />
-            <PanelAsignar g={g} activos={activos} grupos={grupos} asig={asig} setAsig={setAsig} onAsignar={() => lanzar(g)} ocupado={!!cola} resultado={resultado} fallos={fallos} />
-          </div>
-        )}
-      </div>
+      <TarjetaPlantilla
+        g={g}
+        d={d}
+        abierta={abierta === k}
+        resaltada={nuevaClave === k}
+        onToggle={() => alternarFila(g)}
+        onFav={() => clasificar(g, { fav: !d.fav })}
+        onDetalle={() => onDetalle(g.id)}
+        onDiseno={() => onEditar(g.id)}
+      />
     );
   };
-
+  const renderPanel = (g) => {
+    const d = describirPlantilla(g, meta);
+    return (
+      <PanelAncho columnas={dosColumnas ? "minmax(0, 1.25fr) minmax(0, 1fr)" : "minmax(0, 1fr)"}>
+        <EditorSesion
+          key={`${g.id}-${(g.rep.tareas || []).length}`}
+          g={g}
+          d={d}
+          tipoInicial={d.tipo === SIN_TIPO ? "" : d.tipo}
+          guardando={!!copia}
+          errorGuardado={errorCopia}
+          existentes={nombres}
+          onGuardarCopia={(datos) => guardarCopia(g, datos)}
+        />
+        <PanelAsignar g={g} activos={activos} grupos={grupos} asig={asig} setAsig={setAsig} onAsignar={() => lanzar(g)} ocupado={!!cola} resultado={resultado} fallos={fallos} />
+      </PanelAncho>
+    );
+  };
+  const rejilla = (items) => <GridConPanel items={items} abiertoId={abiertaId} renderTarjeta={renderTarjeta} renderPanel={renderPanel} />;
   const barra = (
     <div style={{ background: ds.surface, border: `1px solid ${ds.border}`, borderRadius: dsR.xl, padding: 12, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, alignItems: "end" }}>
+      {onCambiarBiblioteca && (
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, ...etiquetaMono }}>
+          Biblioteca
+          <select aria-label="Biblioteca" value="sesiones" onChange={(e) => onCambiarBiblioteca(e.target.value)} style={{ ...selectEstilo, textTransform: "none", letterSpacing: 0, fontFamily: dsF.sans }}>
+            <option value="ejercicios">Ejercicios</option>
+            <option value="sesiones">Sesiones</option>
+          </select>
+        </label>
+      )}
       <label style={{ display: "flex", flexDirection: "column", gap: 3, gridColumn: "span 2", ...etiquetaMono }}>
         Buscar
         <DsInput value={filtros.q} onChange={(e) => setFiltros((f) => ({ ...f, q: e.target.value }))} placeholder="Nombre de la sesión" style={{ minWidth: 0, textTransform: "none", letterSpacing: 0, fontFamily: dsF.sans }} />
@@ -815,17 +774,17 @@ export function ListaPlantillasReal({ plantillas, players, grupos, onDetalle, on
     ) : secciones ? (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {secciones.map((s) => (
-          <div key={s.tipo} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={s.tipo} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <h2 style={{ margin: 0, fontFamily: dsF.display, fontSize: 14, fontWeight: 700 }}>{s.tipo}</h2>
               <span style={{ fontSize: 12, color: ds.inkMuted }}>{s.items.length}</span>
             </div>
-            {s.items.map(fila)}
+            {rejilla(s.items)}
           </div>
         ))}
       </div>
     ) : (
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{lista.map(fila)}</div>
+      rejilla(lista)
     );
 
   const publicando = cola && actual && (
