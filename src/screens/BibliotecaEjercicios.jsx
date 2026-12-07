@@ -23,6 +23,7 @@ import {
 import { todayStr, fmtHaceDias } from "../calc/fechas.js";
 import { DisenoSesionReal } from "./DisenoSesion.jsx";
 import { ListaPlantillasReal } from "./BibliotecaSesiones.jsx";
+import { AltaRapidaEjerciciosReal } from "./AltaRapidaEjercicios.jsx";
 import { GridConPanel, TarjetaBiblioteca, PanelAncho, TituloTarjeta, PastillaTarjeta, metaTarjeta, AccionesTarjeta, BotonIcono } from "./bibliotecaTarjetas.jsx";
 import { ListaEnlacesVideoReal, BotonSubirVideo } from "./SubidaVideos.jsx";
 
@@ -959,6 +960,7 @@ export function BibliotecaEjerciciosReal({ onBack, onAbrirModulo, onCerrarSesion
   const [lateralidadFiltro, setLateralidadFiltro] = useState("Todas");
   const [busqueda, setBusqueda] = useState("");
   const [panelAbierto, setPanelAbierto] = useState(false);
+  const [altaRapida, setAltaRapida] = useState(false);
   const [ejercicioEditando, setEjercicioEditando] = useState(null);
   const [matrizParaVariante, setMatrizParaVariante] = useState(null);
   const [vista, setVista] = useState("lista");
@@ -1052,6 +1054,8 @@ export function BibliotecaEjerciciosReal({ onBack, onAbrirModulo, onCerrarSesion
       <div>
         {vistaPrincipal === "sesiones" ? (
           <VistaSesionesBibliotecaReal onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion} onCambiarBiblioteca={setVistaPrincipal} />
+        ) : altaRapida ? (
+          <AltaRapidaEjerciciosReal ejercicios={ejercicios} categorias={categorias} onGuardar={saveEjercicios} onVolver={() => setAltaRapida(false)} />
         ) : panelAbierto ? (
           <PanelNuevoEjercicioReal
             categorias={categorias}
@@ -1110,14 +1114,19 @@ export function BibliotecaEjerciciosReal({ onBack, onAbrirModulo, onCerrarSesion
               )}
             </div>
           </div>
-          <DsButton
-            onClick={() => {
-              setEjercicioEditando(null);
-              setPanelAbierto(true);
-            }}
-          >
-            + Nuevo ejercicio
-          </DsButton>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <DsButton variant="secondary" onClick={() => setAltaRapida(true)}>
+              + Añadir varios
+            </DsButton>
+            <DsButton
+              onClick={() => {
+                setEjercicioEditando(null);
+                setPanelAbierto(true);
+              }}
+            >
+              + Nuevo ejercicio
+            </DsButton>
+          </div>
         </div>
         {(() => {
           const etiq = (txt, hijo, extra) => (
