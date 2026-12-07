@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { DsSelect } from "../core/designSystem.jsx";
+import { DsSelect, dsF } from "../core/designSystem.jsx";
 import { LoadingBlock } from "../core/components.jsx";
 import { api, supabase } from "../core/backend.js";
 import { usePlayers } from "../core/hooks.js";
@@ -76,10 +76,10 @@ function Grande({ x, w = 560, h = 170, compacto = false }) {
         <g key={i}>
           <circle cx={X(i)} cy={Y(y)} r="3.2" fill={c} />
           {verValor(i) && (
-            <text x={X(i)} y={Y(y) - 8} fill="#F3F6FA" fontSize="10" textAnchor="middle" fontFamily="IBM Plex Mono">{y.toFixed(d)}</text>
+            <text x={X(i)} y={Y(y) - 8} fill="#F3F6FA" fontSize="10" textAnchor="middle" fontFamily={dsF.mono}>{y.toFixed(d)}</text>
           )}
           {verFecha(i) && (
-            <text x={X(i)} y={h - 5} fill="#5A7291" fontSize="9" textAnchor="middle" fontFamily="IBM Plex Mono">{fechaCorta(x.f[i])}</text>
+            <text x={X(i)} y={h - 5} fill="#5A7291" fontSize="9" textAnchor="middle" fontFamily={dsF.mono}>{fechaCorta(x.f[i])}</text>
           )}
         </g>
       ))}
@@ -149,8 +149,8 @@ function Radar({ perfilA, perfilB, nombreB, opciones, radJ, radC, onJ, onC }) {
             <polygon points={poly(A.ult)} fill="none" stroke="#5B9DF0" strokeWidth="2" />
             {A.mej.map((p, k) => <circle key={k} cx={pt(k, p)[0]} cy={pt(k, p)[1]} r="3.4" fill="#F0B429" />)}
             {lab.map((l, k) => <text key={k} x={l[0]} y={l[1]} textAnchor={l[2]} fill="#8CA0BC" fontSize="11" fontWeight="600">{nom[k]}</text>)}
-            <text x={cx + 4} y={cy - rr(0) - 3} fill="#B07CF0" fontSize="8.5" fontFamily="IBM Plex Mono">base</text>
-            <text x={cx + 4} y={cy - rr(10) - 3} fill="#5A7291" fontSize="8.5" fontFamily="IBM Plex Mono">+10%</text>
+            <text x={cx + 4} y={cy - rr(0) - 3} fill="#B07CF0" fontSize="8.5" fontFamily={dsF.mono}>base</text>
+            <text x={cx + 4} y={cy - rr(10) - 3} fill="#5A7291" fontSize="8.5" fontFamily={dsF.mono}>+10%</text>
           </g>
         </svg>
         <div className="cx-radt">
