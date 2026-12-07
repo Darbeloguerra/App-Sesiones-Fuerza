@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ds, dsF, dsR, dsSh, DsButton, DsCard, DsBadge, DsInput, DsSelect, DsTabSwitcher, DsToggle } from "../core/designSystem.jsx";
 import { LoadingBlock } from "../core/components.jsx";
+import { CmjEstilos } from "./cmjEstilos.jsx";
+import { CmjProgresionReal } from "./CmjProgresion.jsx";
 import { PantallaEntrenadorAncha } from "../core/layoutEntrenador.jsx";
 import { CMJ_STATUS_META, CMJ_TAG_META, CMJ_METRIC_CHART_COLOR } from "../core/cmjDisplay.jsx";
 import { api, supabase, genId } from "../core/backend.js";
@@ -57,26 +59,81 @@ function useCmjAlias() {
   return [alias, loaded, recargar];
 }
 
+// Fecha corta "7 dic" (con el año a dos cifras si no es el actual). Acepta
+// "2026-12-07" o una fecha-hora completa.
+function fechaCortaCmj(f) {
+  if (!f) return "—";
+  const d = String(f).length > 10 ? new Date(f) : new Date(`${f}T00:00:00`);
+  const base = d.toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "").replace("sept", "sep");
+  return d.getFullYear() === new Date().getFullYear() ? base : `${base} ${String(d.getFullYear()).slice(2)}`;
+}
+
+// Colores de los tres momentos del microciclo en estas pantallas (los del boceto).
+const CMJ_COLOR_MOMENTO = { inicio: "#3FBF6F", md2: "#F0B429", md1: "#B07CF0", sin: "#5A7291" };
+const CMJ_COLOR_VARIABLE = { altura: "#3FBF6F", potenciaRel: "#F0B429", fuerzaRel: "#5B9DF0", velocidad: "#B07CF0" };
+
+// Desplegable de selección múltiple (Momento, Posición del Ranking).
+function CmjMultiSelect({ opciones, valor, onToggle, onTodos, colores }) {
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const cerrar = (e) => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false); };
+    document.addEventListener("pointerdown", cerrar);
+    return () => document.removeEventListener("pointerdown", cerrar);
+  }, [abierto]);
+  const todos = valor.size === opciones.length;
+  const resumen = todos ? "Todos" : valor.size === 0 ? "Ninguno" : valor.size === 1 ? opciones.find((o) => valor.has(o.key))?.label : `${valor.size} de ${opciones.length}`;
+  return (
+    <div ref={ref} className={`cx-ms${abierto ? " cx-open" : ""}`}>
+      <button type="button" onClick={() => setAbierto((v) => !v)}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{resumen}</span>
+      </button>
+      {abierto && (
+        <div className="cx-pn">
+          <div className={`cx-op${todos ? " cx-on" : ""}`} onClick={onTodos}><i />Todos</div>
+          <div className="cx-sep" />
+          {opciones.map((o) => (
+            <div key={o.key} className={`cx-op${valor.has(o.key) ? " cx-on" : ""}`} style={{ "--c": (colores && colores[o.key]) || "var(--accent)" }} onClick={() => onToggle(o.key)}><i />{o.label}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ControlFatigaModuloReal({ onBack, onAbrirModulo, onCerrarSesion }) {
   const [vista, setVista] = useState("subir");
   const TABS = [
     { id: "subir", label: "Subir CSV" },
     { id: "estado", label: "Estado actual" },
     { id: "microciclos", label: "Microciclos" },
+    { id: "progresion", label: "Progresión" },
     { id: "ranking", label: "Ranking" },
   ];
   return (
-    <PantallaEntrenadorAncha activo="fatiga" onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion} anchoMaximo={vista === "estado" ? 1240 : 860}>
+    <PantallaEntrenadorAncha activo="fatiga" onAbrirModulo={onAbrirModulo} onCerrarSesion={onCerrarSesion} anchoMaximo={vista === "estado" ? 1240 : 872}>
+      <CmjEstilos />
       <div>
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontFamily: dsF.mono, fontSize: 11, letterSpacing: "0.08em", color: ds.inkSecondary, marginBottom: 4 }}>CONTROL DE FATIGA</div>
           <h1 style={{ fontFamily: dsF.display, fontSize: 24, fontWeight: 700, margin: "0 0 4px" }}>Salto CMJ</h1>
         </div>
-        <DsTabSwitcher tabs={TABS} active={vista} onChange={setVista} />
-        <div style={{ marginTop: 16 }}>
+        <div className="cx" style={{ margin: "14px 0" }}>
+          <label className="cx-cap" style={{ display: "block", maxWidth: 360 }}>
+            Sección
+            <div style={{ marginTop: 5, fontWeight: 600 }}>
+              <DsSelect value={vista} onChange={(e) => setVista(e.target.value)}>
+                {TABS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </DsSelect>
+            </div>
+          </label>
+        </div>
+        <div className={vista === "estado" ? undefined : "cx"}>
           {vista === "subir" && <CmjSubirCsvReal />}
           {vista === "estado" && <CmjEstadoActualReal />}
           {vista === "microciclos" && <CmjMicrociclosReal />}
+          {vista === "progresion" && <CmjProgresionReal />}
           {vista === "ranking" && <CmjRankingReal />}
         </div>
       </div>
@@ -189,110 +246,80 @@ function CmjMicrociclosReal() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  const campoFecha = (clave, etiqueta, color, borrable) => (
+    <label className="cx-cl" style={{ color }}>
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        {etiqueta}
+        {borrable && form[clave] && (
+          <span role="button" tabIndex={0} title="Borrar fecha" onClick={() => setForm({ ...form, [clave]: "" })} style={{ cursor: "pointer", color: "var(--muted)", fontSize: 12, lineHeight: 1 }}>✕</span>
+        )}
+      </span>
+      <input type="date" className="cx-inp" value={form[clave]} onChange={(e) => setForm({ ...form, [clave]: e.target.value })} />
+    </label>
+  );
+
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>{isEditing ? `Editando microciclo Nº ${form.numero || "—"}` : "Nuevo microciclo"}</div>
-        <div style={{ fontSize: 12, color: ds.inkMuted, lineHeight: 1.5 }}>
-          Número y fechas de Inicio / MD-2 / MD+1. Puedes dejar alguna fecha en blanco si esa semana no toca ese test, y programar fechas futuras.
+      <div className="cx-card">
+        <h2>{isEditing ? `Editando microciclo Nº ${form.numero || "—"}` : "Nuevo microciclo"}</h2>
+        <p>Número y fechas de Inicio / MD-2 / MD+1. Puedes dejar alguna en blanco si esa semana no toca ese test, y programar fechas futuras.</p>
+        <div className="cx-rowb" style={{ margin: "12px 0", padding: "12px 0", borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)" }}>
+          <label className="cx-cl" style={{ color: "var(--muted)", flex: "0 0 220px", minWidth: 0 }}>
+            Día de partido
+            <input type="date" className="cx-inp" value={partidoRef} onChange={(e) => setPartidoRef(e.target.value)} />
+          </label>
+          <button type="button" className="cx-btn" style={{ alignSelf: "flex-end", opacity: partidoRef ? 1 : 0.5 }} disabled={!partidoRef} onClick={() => setForm((f) => ({ ...f, md2: sumarDiasFecha(partidoRef, -2), md1: sumarDiasFecha(partidoRef, 1), inicio: f.inicio || inicioSemanaCalendario(partidoRef) }))}>
+            Calcular MD-2 y MD+1
+          </button>
+        </div>
+        <div className="cx-fgrid">
+          <label className="cx-cl" style={{ color: "var(--muted)" }}>
+            Número
+            <input className="cx-inp" placeholder="ej. 12" value={form.numero} onChange={(e) => setForm({ ...form, numero: e.target.value })} />
+          </label>
+          {campoFecha("inicio", "Inicio", CMJ_COLOR_MOMENTO.inicio, false)}
+          {campoFecha("md2", "MD-2", CMJ_COLOR_MOMENTO.md2, true)}
+          {campoFecha("md1", "MD+1", CMJ_COLOR_MOMENTO.md1, true)}
+        </div>
+        <div className="cx-pie2">El día de partido sale de tu microciclo tipo del Calendario. «Inicio» solo se rellena si está vacío (lunes de esa semana).</div>
+        {error && <div style={{ marginTop: 10, fontSize: 12, color: "var(--red)" }}>{error}</div>}
+        <div className="cx-rowb" style={{ marginTop: 12 }}>
+          <button type="button" className="cx-btn cx-pri" style={{ opacity: guardando || !form.numero.trim() ? 0.5 : 1 }} onClick={guardar} disabled={guardando || !form.numero.trim()}>
+            {guardando ? "Guardando…" : isEditing ? "Guardar cambios" : "Guardar microciclo"}
+          </button>
+          {isEditing && (
+            <button type="button" className="cx-btn" onClick={empezarNuevo} disabled={guardando}>Cancelar edición</button>
+          )}
         </div>
       </div>
 
-      <DsCard style={{ padding: 14, marginBottom: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12, paddingBottom: 12, borderBottom: `1px solid ${ds.border}` }}>
-          <span style={{ fontSize: 12, color: ds.inkSecondary }}>Rellenar desde el partido:</span>
-          <DsInput type="date" value={partidoRef} onChange={(e) => setPartidoRef(e.target.value)} style={{ width: 170 }} />
-          <DsButton size="sm" variant="secondary" disabled={!partidoRef} onClick={() => setForm((f) => ({ ...f, md2: sumarDiasFecha(partidoRef, -2), md1: sumarDiasFecha(partidoRef, 1), inicio: f.inicio || inicioSemanaCalendario(partidoRef) }))}>
-            Calcular MD-2 y MD+1
-          </DsButton>
-          <span style={{ fontSize: 11.5, color: ds.inkMuted }}>El día de partido sale de tu microciclo tipo del Calendario. «Inicio» solo se rellena si está vacío (lunes de esa semana).</span>
-        </div>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ minWidth: 90 }}>
-            <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 4 }}>Número</div>
-            <DsInput value={form.numero} onChange={(e) => setForm({ ...form, numero: e.target.value })} placeholder="ej. 12" style={{ width: 80 }} />
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: CMJ_TAG_META.inicio.color, marginBottom: 4 }}>Inicio microciclo</div>
-            <DsInput type="date" value={form.inicio} onChange={(e) => setForm({ ...form, inicio: e.target.value })} />
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: CMJ_TAG_META.md2.color, marginBottom: 4 }}>MD-2</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <DsInput type="date" value={form.md2} onChange={(e) => setForm({ ...form, md2: e.target.value })} />
-              {form.md2 && (
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, md2: "" })}
-                  title="Borrar fecha"
-                  style={{ background: "transparent", border: "none", color: ds.inkMuted, fontSize: 14, cursor: "pointer", padding: 2, lineHeight: 1 }}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: CMJ_TAG_META.md1.color, marginBottom: 4 }}>MD+1</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <DsInput type="date" value={form.md1} onChange={(e) => setForm({ ...form, md1: e.target.value })} />
-              {form.md1 && (
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, md1: "" })}
-                  title="Borrar fecha"
-                  style={{ background: "transparent", border: "none", color: ds.inkMuted, fontSize: 14, cursor: "pointer", padding: 2, lineHeight: 1 }}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        {error && <div style={{ marginTop: 10, fontSize: 12, color: ds.danger }}>{error}</div>}
-        <div style={{ marginTop: 12, display: "flex", gap: 10 }}>
-          <DsButton size="sm" onClick={guardar} disabled={guardando || !form.numero.trim()}>
-            {guardando ? "Guardando…" : isEditing ? "Guardar cambios" : "Guardar microciclo"}
-          </DsButton>
-          {isEditing && (
-            <DsButton size="sm" variant="secondary" onClick={empezarNuevo} disabled={guardando}>
-              Cancelar edición
-            </DsButton>
-          )}
-        </div>
-      </DsCard>
-
-      <div style={{ fontSize: 12.5, fontWeight: 600, color: ds.inkSecondary, marginBottom: 8 }}>Microciclos registrados</div>
+      <div className="cx-sec">Microciclos registrados</div>
       {ordenados.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: ds.inkMuted }}>Aún no hay ninguno guardado.</div>
+        <div className="cx-pie2">Aún no hay ninguno guardado.</div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {ordenados.map((m) => {
-            const ref = cmjMicroRefDate(m);
-            const refDate = ref ? new Date(ref + "T00:00:00") : null;
-            const cuando = m.id === actual.id ? "Actual" : refDate && refDate > today ? "Futuro" : "Pasado";
-            const cuandoColor = cuando === "Actual" ? ds.accent : cuando === "Futuro" ? ds.chart2 : ds.inkMuted;
-            return (
-              <DsCard key={m.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 12px", flexWrap: "wrap" }}>
-                <div style={{ fontFamily: dsF.mono, fontWeight: 700, fontSize: 13, minWidth: 40 }}>Nº{m.numero}</div>
-                <div style={{ display: "flex", gap: 14, flex: 1, minWidth: 220, fontSize: 12 }}>
-                  <div><span style={{ color: CMJ_TAG_META.inicio.color }}>Inicio</span> {m.inicio ? fmtDateShort(m.inicio) : "—"}</div>
-                  <div><span style={{ color: CMJ_TAG_META.md2.color }}>MD-2</span> {m.md2 ? fmtDateShort(m.md2) : "—"}</div>
-                  <div><span style={{ color: CMJ_TAG_META.md1.color }}>MD+1</span> {m.md1 ? fmtDateShort(m.md1) : "—"}</div>
-                </div>
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: cuandoColor }}>{cuando}</div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button onClick={() => empezarEdicion(m)} style={{ background: "transparent", border: "none", color: ds.inkSecondary, fontSize: 12, cursor: "pointer", padding: 0 }}>
-                    Editar
-                  </button>
-                  <button onClick={() => eliminar(m.id)} style={{ background: "transparent", border: "none", color: ds.danger, fontSize: 12, cursor: "pointer", padding: 0 }}>
-                    Eliminar
-                  </button>
-                </div>
-              </DsCard>
-            );
-          })}
-        </div>
+        ordenados.map((m) => {
+          const ref = cmjMicroRefDate(m);
+          const refDate = ref ? new Date(ref + "T00:00:00") : null;
+          const esActual = m.id === actual.id;
+          const cuando = esActual ? "En curso" : refDate && refDate > today ? "Futuro" : "Pasado";
+          const cuandoColor = esActual ? "var(--accent)" : cuando === "Futuro" ? ds.chart2 : "var(--muted)";
+          const cuandoBorde = esActual ? "#F0B42988" : cuando === "Futuro" ? `${ds.chart2}88` : "var(--border)";
+          return (
+            <div key={m.id} className={`cx-mc${esActual ? " cx-cur" : ""}`}>
+              <div className="cx-n">Nº{m.numero}</div>
+              <div className="cx-fch">
+                {[["inicio", "INI"], ["md2", "MD-2"], ["md1", "MD+1"]].map(([k, l]) => (
+                  <span key={k}><i style={{ "--c": CMJ_COLOR_MOMENTO[k] }} /><em>{l}</em>{m[k] ? fechaCortaCmj(m[k].slice(0, 10)) : "—"}</span>
+                ))}
+              </div>
+              <div className="cx-cu"><span className="cx-pill" style={{ color: cuandoColor, borderColor: cuandoBorde }}>{cuando}</span></div>
+              <div className="cx-ac">
+                <a role="button" tabIndex={0} onClick={() => empezarEdicion(m)}>Editar</a>
+                <a role="button" tabIndex={0} className="cx-d" onClick={() => eliminar(m.id)}>Eliminar</a>
+              </div>
+            </div>
+          );
+        })
       )}
     </div>
   );
@@ -667,7 +694,6 @@ function CmjRankingReal() {
   const [rango, setRango] = useState({ start: "", end: "" });
   const [filtroTags, setFiltroTags] = useState(() => new Set(["inicio", "md2", "md1", "sin"]));
   const [filtroPosicion, setFiltroPosicion] = useState(() => new Set([...CMJ_POSICIONES.map((p) => p.key), "sin"]));
-  const [mostrarFiltros, setMostrarFiltros] = useState(false);
 
   const cargar = useCallback(async () => {
     const [saltosRes, microRes] = await Promise.all([
@@ -765,164 +791,92 @@ function CmjRankingReal() {
 
   const sinDatos = builtPlayers.filter((p) => filtroPosicion.has(posicionDe(p)) && !filaDe(p));
 
-  const RANK_COLOR = { 0: ds.accent, 1: ds.inkSecondary, 2: ds.chart1 };
-  const RANK_BG = { 0: `${ds.accent}1A`, 1: `${ds.inkSecondary}14`, 2: `${ds.chart1}14` };
   const esReciente = (fecha) => (Date.now() - new Date(fecha).getTime()) / 86400000 <= 14;
+  const abreviar = (l) => l.replace("Potencia relativa", "Potencia rel.").replace("Fuerza relativa", "Fuerza rel.");
 
   const opcionesMomento = [
-    { key: "inicio", label: "Inicio", color: CMJ_TAG_META.inicio.color },
-    { key: "md2", label: "MD-2", color: CMJ_TAG_META.md2.color },
-    { key: "md1", label: "MD+1", color: CMJ_TAG_META.md1.color },
-    { key: "sin", label: "Sin etiqueta", color: ds.inkMuted },
+    { key: "inicio", label: "Inicio" },
+    { key: "md2", label: "MD-2" },
+    { key: "md1", label: "MD+1" },
+    { key: "sin", label: "Sin etiqueta" },
   ];
   const opcionesPosicion = [...CMJ_POSICIONES.map((p) => ({ key: p.key, label: p.label })), { key: "sin", label: "Sin posición" }];
+  const alternar = (set, setSet, todas) => () => setSet(set.size === todas.length ? new Set() : new Set(todas.map((o) => o.key)));
+  const colorVar = CMJ_COLOR_VARIABLE[metricKey];
 
   return (
     <div>
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>Mejor marca por jugador</div>
-        <div style={{ fontSize: 12, color: ds.inkMuted, lineHeight: 1.5 }}>
-          Mejor valor de cada jugador en la variable y el periodo elegidos. El podio (1º-3º) se resalta, y "▲ reciente" indica una marca de los últimos 14 días.
+      <div className="cx-card" style={{ marginBottom: 12 }}>
+        <div className="cx-g3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+          <div>
+            <div className="cx-cap">Variable</div>
+            <DsSelect value={metricKey} onChange={(e) => setMetricKey(e.target.value)}>
+              {CMJ_METRIC_LIST.map((m) => <option key={m.key} value={m.key}>{abreviar(m.label)} ({m.unit})</option>)}
+            </DsSelect>
+          </div>
+          <div>
+            <div className="cx-cap">Periodo</div>
+            <DsSelect value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
+              <option value="historico">Histórico completo</option>
+              <option value="microciclo">Microciclo concreto</option>
+              <option value="rango">Rango de fechas</option>
+            </DsSelect>
+          </div>
+          {periodo === "microciclo" && (
+            <div>
+              <div className="cx-cap">Microciclo</div>
+              {microList.length > 0 ? (
+                <DsSelect value={microSelActivo || ""} onChange={(e) => setMicroSel(e.target.value)}>
+                  {microList.map((m) => <option key={m.id} value={m.id}>Nº {m.numero}</option>)}
+                </DsSelect>
+              ) : (
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>Todavía no hay ningún microciclo registrado.</div>
+              )}
+            </div>
+          )}
+          {periodo === "rango" && (
+            <>
+              <div><div className="cx-cap">Desde</div><input className="cx-inp" type="date" value={rango.start} onChange={(e) => setRango({ ...rango, start: e.target.value })} /></div>
+              <div><div className="cx-cap">Hasta</div><input className="cx-inp" type="date" value={rango.end} onChange={(e) => setRango({ ...rango, end: e.target.value })} /></div>
+            </>
+          )}
+          <div>
+            <div className="cx-cap">Momento</div>
+            <CmjMultiSelect opciones={opcionesMomento} valor={filtroTags} onToggle={toggleTag} onTodos={alternar(filtroTags, setFiltroTags, opcionesMomento)} colores={CMJ_COLOR_MOMENTO} />
+          </div>
+          <div>
+            <div className="cx-cap">Posición</div>
+            <CmjMultiSelect opciones={opcionesPosicion} valor={filtroPosicion} onToggle={toggleFiltroPosicion} onTodos={alternar(filtroPosicion, setFiltroPosicion, opcionesPosicion)} />
+          </div>
         </div>
       </div>
 
-      <button onClick={() => setMostrarFiltros((v) => !v)} style={{ background: "transparent", border: "none", color: ds.inkSecondary, fontSize: 12, cursor: "pointer", padding: 0, marginBottom: mostrarFiltros ? 12 : 16 }}>
-        {mostrarFiltros ? "▾ ocultar filtros" : "▸ filtros"}
-      </button>
-
-      {mostrarFiltros && (
-        <DsCard style={{ padding: 14, marginBottom: 16, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div>
-            <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Variable</div>
-            <DsTabSwitcher tabs={CMJ_METRIC_LIST.map((m) => ({ id: m.key, label: m.label }))} active={metricKey} onChange={setMetricKey} />
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Periodo</div>
-            <DsTabSwitcher
-              tabs={[
-                { id: "historico", label: "Histórico completo" },
-                { id: "microciclo", label: "Microciclo concreto" },
-                { id: "rango", label: "Rango de fechas" },
-              ]}
-              active={periodo}
-              onChange={setPeriodo}
-            />
-          </div>
-
-          {periodo === "microciclo" && (
-            microList.length > 0 ? (
-              <div>
-                <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Microciclo</div>
-                <DsSelect value={microSelActivo || ""} onChange={(e) => setMicroSel(e.target.value)} style={{ maxWidth: 220 }}>
-                  {microList.map((m) => (
-                    <option key={m.id} value={m.id}>Nº {m.numero}</option>
-                  ))}
-                </DsSelect>
-              </div>
-            ) : (
-              <div style={{ fontSize: 12, color: ds.inkMuted }}>Todavía no hay ningún microciclo registrado.</div>
-            )
-          )}
-
-          {periodo === "rango" && (
-            <div>
-              <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Fechas</div>
-              <div style={{ display: "flex", gap: 12 }}>
-                <DsInput type="date" value={rango.start} onChange={(e) => setRango({ ...rango, start: e.target.value })} />
-                <DsInput type="date" value={rango.end} onChange={(e) => setRango({ ...rango, end: e.target.value })} />
-              </div>
-            </div>
-          )}
-
-          <div>
-            <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Momento</div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {opcionesMomento.map((op) => {
-                const activo = filtroTags.has(op.key);
-                return (
-                  <button
-                    key={op.key}
-                    onClick={() => toggleTag(op.key)}
-                    style={{ fontSize: 12, padding: "6px 11px", borderRadius: dsR.md, border: `1px solid ${activo ? op.color : ds.border}`, background: activo ? `${op.color}1E` : "transparent", color: activo ? op.color : ds.inkMuted, cursor: "pointer", fontWeight: 600 }}
-                  >
-                    {op.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 11, color: ds.inkMuted, marginBottom: 6 }}>Posición</div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {opcionesPosicion.map((op) => {
-                const activo = filtroPosicion.has(op.key);
-                return (
-                  <button
-                    key={op.key}
-                    onClick={() => toggleFiltroPosicion(op.key)}
-                    style={{ fontSize: 12, padding: "6px 11px", borderRadius: dsR.md, border: `1px solid ${activo ? ds.accent : ds.border}`, background: activo ? ds.accentSubtle : "transparent", color: activo ? ds.accent : ds.inkMuted, cursor: "pointer", fontWeight: 600 }}
-                  >
-                    {op.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </DsCard>
-      )}
-
       {filas.length === 0 ? (
-        <CmjProximamente titulo="Sin datos para este filtro" texto="Prueba a ampliar el momento, la posición o el periodo seleccionados." />
+        <div className="cx-card" style={{ textAlign: "center", color: "var(--muted)" }}>Sin datos para este filtro. Prueba a ampliar el momento, la posición o el periodo.</div>
       ) : (
-        <DsCard style={{ padding: 0, overflow: "hidden" }}>
-          <div style={{ overflowX: "auto" }}>
-            <div style={{ minWidth: 560 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "48px 1fr 130px 130px 110px 100px", padding: "12px 16px", borderBottom: `1px solid ${ds.border}` }}>
-                {["Nº", "Jugador", "Posición", metric.label.toUpperCase(), "Fecha", "Momento"].map((h, hi) => (
-                  <div key={h} style={{ fontSize: 10.5, color: ds.inkMuted, textTransform: "uppercase", letterSpacing: "0.05em", textAlign: hi >= 3 ? "right" : "left" }}>{h}</div>
-                ))}
+        <>
+          <div className="cx-rkh"><span>Nº</span><span>Jugador</span><span>{abreviar(metric.label)}</span><span className="cx-c4">Fecha</span><span className="cx-c5">Momento</span></div>
+          {filas.map((f, i) => {
+            const jugador = playersById.get(f.player.jugadorId);
+            const posLabel = jugador?.posicion ? cmjPosicionLabel(jugador.posicion) : "—";
+            const tagColor = CMJ_COLOR_MOMENTO[f.tag || "sin"];
+            return (
+              <div key={f.player.jugadorId} className={`cx-rk${i < 3 ? ` cx-p${i + 1}` : ""}`}>
+                <div className="cx-pos">{i + 1}</div>
+                <div style={{ minWidth: 0 }}><div className="cx-nom">{f.player.nombre}</div><div className="cx-n2">{posLabel}</div></div>
+                <div className="cx-val" style={{ color: colorVar }}>{cmjFmt(f.valor, metric.decimals)} <small>{metric.unit}</small></div>
+                <div className="cx-fe cx-c4">{fechaCortaCmj(f.fecha)}{esReciente(f.fecha) && <span className="cx-rec">▲ reciente</span>}</div>
+                <div className="cx-c5">{f.tag ? <span className="cx-pill" style={{ color: tagColor, borderColor: `${tagColor}66` }}>{CMJ_TAG_META[f.tag].label === "Inicio microciclo" ? "Inicio" : CMJ_TAG_META[f.tag].label}</span> : "—"}</div>
               </div>
-              {filas.map((f, i) => {
-                const jugador = playersById.get(f.player.jugadorId);
-                const posLabel = jugador?.posicion ? cmjPosicionLabel(jugador.posicion) : "—";
-                return (
-                  <div
-                    key={f.player.jugadorId}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "48px 1fr 130px 130px 110px 100px",
-                      padding: "11px 16px",
-                      alignItems: "center",
-                      borderBottom: `1px solid ${ds.borderSoft}`,
-                      borderLeft: RANK_COLOR[i] ? `3px solid ${RANK_COLOR[i]}` : "3px solid transparent",
-                      background: RANK_BG[i] || (i % 2 === 1 ? ds.bgElevated + "40" : "transparent"),
-                    }}
-                  >
-                    <div style={{ fontFamily: dsF.mono, fontWeight: 700, fontSize: 13.5, color: RANK_COLOR[i] || ds.inkMuted }}>{i + 1}</div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: ds.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{f.player.nombre}</div>
-                    <div style={{ fontSize: 12, color: ds.inkSecondary }}>{posLabel}</div>
-                    <div style={{ fontFamily: dsF.mono, fontWeight: 700, fontSize: 13.5, color: CMJ_METRIC_CHART_COLOR[metricKey], textAlign: "right" }}>
-                      {cmjFmt(f.valor, metric.decimals)} {metric.unit}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: ds.inkMuted, textAlign: "right" }}>
-                      {fmtDateShort(f.fecha)}
-                      {esReciente(f.fecha) && <span style={{ display: "block", color: ds.success, fontWeight: 600, fontSize: 10.5 }}>▲ reciente</span>}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: ds.inkMuted, textAlign: "right" }}>{f.tag ? CMJ_TAG_META[f.tag].label : "—"}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </DsCard>
+            );
+          })}
+        </>
       )}
 
-      {sinDatos.length > 0 && (
-        <div style={{ marginTop: 14, fontSize: 11.5, color: ds.inkMuted, lineHeight: 1.5 }}>
-          Sin marca en este filtro: {sinDatos.map((p) => p.nombre).join(", ")}.
-        </div>
-      )}
+      <div className="cx-pie2">
+        Mejor valor de cada jugador en la variable y el periodo elegidos. Podio resaltado; "▲ reciente" = marca de los últimos 14 días.
+        {sinDatos.length > 0 && <><br />Sin marca en este filtro: {sinDatos.map((p) => p.nombre).join(", ")}.</>}
+      </div>
     </div>
   );
 }
@@ -936,6 +890,7 @@ function CmjSubirCsvReal() {
   const [guardando, setGuardando] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [errorGuardado, setErrorGuardado] = useState("");
+  const [nombreArchivo, setNombreArchivo] = useState("");
   const fileInputRef = useRef(null);
 
   const jugadoresPorNombreNorm = useMemo(() => {
@@ -955,6 +910,7 @@ function CmjSubirCsvReal() {
 
   function limpiarSeleccion() {
     setParsed(null);
+    setNombreArchivo("");
     setVinculos(new Map());
     setOrigenVinculo(new Map());
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -963,6 +919,7 @@ function CmjSubirCsvReal() {
   function handleFile(e) {
     const file = e.target.files[0];
     if (!file) return;
+    setNombreArchivo(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => {
       const { rows, issues } = cmjParseCSV(ev.target.result);
@@ -1055,90 +1012,88 @@ function CmjSubirCsvReal() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>Subir CSV de My Jump Lab</div>
-        <div style={{ fontSize: 12.5, color: ds.inkMuted, lineHeight: 1.5 }}>
-          Cada exportación se trata como tu historial completo hasta la fecha — puedes subir el mismo archivo varias veces, no se duplica (se actualiza el test de ese jugador y ese día).
+      <div className="cx-card">
+        <h2>Subir CSV de My Jump Lab</h2>
+        <p>Sube el archivo exportado. Después vincula cada nombre del CSV con un jugador de tu plantilla; la vinculación se recuerda para los siguientes archivos.</p>
+        <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={handleFile} style={{ display: "none" }} id="cmj-csv-input" />
+        <div className="cx-rowb" style={{ marginTop: 12 }}>
+          <label htmlFor="cmj-csv-input" className="cx-btn" style={{ display: "inline-flex", alignItems: "center", cursor: "pointer" }}>Elegir archivo CSV…</label>
+          {nombreArchivo && <span style={{ fontSize: 12, color: "var(--ink2)" }}>{nombreArchivo}</span>}
         </div>
+        <div className="cx-pie2">Cada exportación se trata como tu historial completo hasta la fecha: puedes subir el mismo archivo varias veces y no se duplica (se actualiza el test de ese jugador y ese día).</div>
       </div>
-
-      <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={handleFile} style={{ display: "none" }} id="cmj-csv-input" />
-      <label htmlFor="cmj-csv-input" className="ds-button ds-button--secondary" style={{ display: "inline-flex", cursor: "pointer" }}>
-        Elegir archivo CSV
-      </label>
 
       {!playersLoaded || !aliasLoaded ? (
         parsed && <LoadingBlock />
       ) : parsed ? (
-        <div style={{ marginTop: 20 }}>
-          <div style={{ fontSize: 12.5, color: ds.inkMuted, marginBottom: 10 }}>
-            {parsed.rows.length} test{parsed.rows.length === 1 ? "" : "s"} de {nombresUnicos.length} jugador{nombresUnicos.length === 1 ? "" : "es"} detectados en el CSV.
-            {parsed.issues.dupCount > 0 && ` ${parsed.issues.dupCount} fila(s) duplicada(s) ignoradas.`}
-            {parsed.issues.hp0Suspect > 0 && ` ${parsed.issues.hp0Suspect} test(s) sin calibración válida — fuerza y potencia no se calcularán para esos.`}
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {nombresUnicos.map((nombreCsv) => {
-              const v = vinculos.get(nombreCsv);
-              const origen = origenVinculo.get(nombreCsv);
-              const nTests = parsed.rows.filter((r) => r.nombreCsv === nombreCsv).length;
-              return (
-                <DsCard key={nombreCsv} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", flexWrap: "wrap" }}>
-                  <div style={{ flex: 1, minWidth: 140 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{nombreCsv}</div>
-                    <div style={{ fontSize: 11, color: ds.inkMuted }}>{nTests} test{nTests === 1 ? "" : "s"}</div>
-                  </div>
-                  {v && v !== "ignorar" ? (
-                    <DsBadge tone={origen === "manual" ? "accent" : "success"}>
-                      {origen === "alias" ? "vinculado (alias)" : origen === "nombre" ? "vinculado por nombre" : "vinculado"}
-                    </DsBadge>
-                  ) : v === "ignorar" ? (
-                    <DsBadge tone="neutral">ignorado</DsBadge>
-                  ) : (
-                    <DsBadge tone="danger">sin vincular</DsBadge>
-                  )}
-                  <DsSelect
-                    value={v && v !== "ignorar" ? v : v === "ignorar" ? "ignorar" : ""}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setVinculos((prev) => new Map(prev).set(nombreCsv, val === "" ? null : val));
-                      setOrigenVinculo((prev) => new Map(prev).set(nombreCsv, val === "" || val === "ignorar" ? null : "manual"));
-                    }}
-                    style={{ width: 200 }}
-                  >
-                    <option value="">— Sin vincular —</option>
-                    {players.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                    <option value="ignorar">No es mi jugador (ignorar)</option>
-                  </DsSelect>
-                </DsCard>
-              );
-            })}
-          </div>
-
-          {pendientes > 0 && (
-            <div style={{ marginTop: 12, fontSize: 12, color: ds.warning }}>
-              {pendientes} jugador{pendientes === 1 ? "" : "es"} todavía sin vincular ni ignorar — sus tests no se guardarán hasta que elijas una opción para cada uno.
+        <div>
+          <div className="cx-sec">Jugadores del archivo · {nombresUnicos.length} nombre{nombresUnicos.length === 1 ? "" : "s"} · {parsed.rows.length} test{parsed.rows.length === 1 ? "" : "s"}</div>
+          {(parsed.issues.dupCount > 0 || parsed.issues.hp0Suspect > 0) && (
+            <div className="cx-pie2" style={{ marginTop: 0, marginBottom: 8 }}>
+              {parsed.issues.dupCount > 0 && `${parsed.issues.dupCount} fila(s) duplicada(s) ignoradas. `}
+              {parsed.issues.hp0Suspect > 0 && `${parsed.issues.hp0Suspect} test(s) sin calibración válida: fuerza y potencia no se calcularán para esos.`}
             </div>
           )}
 
-          {errorGuardado && <div style={{ marginTop: 12, fontSize: 12.5, color: ds.danger }}>{errorGuardado}</div>}
+          {nombresUnicos.map((nombreCsv) => {
+            const v = vinculos.get(nombreCsv);
+            const origen = origenVinculo.get(nombreCsv);
+            const nTests = parsed.rows.filter((r) => r.nombreCsv === nombreCsv).length;
+            const vinculado = v && v !== "ignorar";
+            return (
+              <div key={nombreCsv} className={`cx-csv${v == null ? " cx-nv" : ""}`}>
+                <div>
+                  <div className="cx-nom">{nombreCsv}</div>
+                  <div className="cx-st">
+                    {nTests} test{nTests === 1 ? "" : "s"} · {vinculado
+                      ? <span className="cx-ok">{origen === "alias" ? "vinculado (alias)" : origen === "nombre" ? "vinculado por nombre" : "vinculado"}</span>
+                      : v === "ignorar"
+                        ? <span style={{ color: "var(--muted)" }}>se ignora</span>
+                        : <span className="cx-bad">sin vincular</span>}
+                  </div>
+                </div>
+                <DsSelect
+                  value={vinculado ? v : v === "ignorar" ? "ignorar" : ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setVinculos((prev) => new Map(prev).set(nombreCsv, val === "" ? null : val));
+                    setOrigenVinculo((prev) => new Map(prev).set(nombreCsv, val === "" || val === "ignorar" ? null : "manual"));
+                  }}
+                >
+                  <option value="">Elegir jugador…</option>
+                  {players.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                  <option value="ignorar">No es mi jugador (ignorar)</option>
+                </DsSelect>
+              </div>
+            );
+          })}
 
-          <div style={{ marginTop: 16, display: "flex", gap: 10 }}>
-            <DsButton onClick={confirmarGuardado} disabled={guardando}>{guardando ? "Guardando…" : "Guardar en Control de fatiga"}</DsButton>
-            <DsButton variant="secondary" onClick={limpiarSeleccion} disabled={guardando}>Cancelar</DsButton>
+          {pendientes > 0 && (
+            <div className="cx-aten" style={{ marginTop: 6 }}>
+              <b>Atención</b>
+              <span>{pendientes} nombre{pendientes === 1 ? "" : "s"} sin vincular: sus tests no se guardarán.</span>
+            </div>
+          )}
+
+          {errorGuardado && <div style={{ marginTop: 12, fontSize: 12.5, color: "var(--red)" }}>{errorGuardado}</div>}
+
+          <div className="cx-barra">
+            <button type="button" className="cx-btn" onClick={limpiarSeleccion} disabled={guardando}>Cancelar</button>
+            <button type="button" className="cx-btn cx-pri" style={{ opacity: guardando ? 0.5 : 1 }} onClick={confirmarGuardado} disabled={guardando}>{guardando ? "Guardando…" : "Guardar en Control de fatiga"}</button>
           </div>
         </div>
       ) : null}
 
       {resultado && (
-        <div style={{ marginTop: 20 }}>
-          <DsCard status="done" style={{ padding: 14, fontSize: 13 }}>
-            Guardado: {resultado.guardados} test{resultado.guardados === 1 ? "" : "s"} de {resultado.jugadoresGuardados} jugador{resultado.jugadoresGuardados === 1 ? "" : "es"}.
+        <div className="cx-aten cx-ok" style={{ marginTop: 6 }}>
+          <b>Guardado</b>
+          <span>
+            {resultado.guardados} test{resultado.guardados === 1 ? "" : "s"} de {resultado.jugadoresGuardados} jugador{resultado.jugadoresGuardados === 1 ? "" : "es"}.
             {resultado.ignorados > 0 && ` ${resultado.ignorados} jugador(es) ignorados.`}
-            {resultado.pendientes > 0 && ` ${resultado.pendientes} quedaron sin vincular (no se guardaron sus tests) — vuelve a subir el mismo CSV cuando quieras resolverlo.`}
-          </DsCard>
+            {resultado.pendientes > 0 && ` ${resultado.pendientes} quedaron sin vincular (no se guardaron sus tests): vuelve a subir el mismo CSV cuando quieras resolverlo.`}
+          </span>
         </div>
       )}
     </div>
