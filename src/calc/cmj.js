@@ -377,8 +377,14 @@ export function cmjBuildDateIndex(microciclos) {
   });
   return map;
 }
+// Los microciclos se ordenan por la fecha de su Inicio (el test que se compara
+// de un microciclo al siguiente). Si no tiene Inicio, por su primera fecha
+// definida. Ordenar solo por "la fecha más temprana de cualquier día" podía
+// colocar un microciclo con una fecha mal puesta antes del anterior y dar la
+// vuelta a la comparación Inicio contra Inicio (mejoras que salían negativas).
+const cmjClaveOrdenMicro = (m) => m.inicio || cmjMicroRefDate(m);
 export function cmjOrderedMicroList(microciclos) {
-  return [...microciclos].filter((m) => cmjMicroRefDate(m)).sort((a, b) => new Date(cmjMicroRefDate(a)) - new Date(cmjMicroRefDate(b)));
+  return [...microciclos].filter((m) => cmjClaveOrdenMicro(m)).sort((a, b) => new Date(cmjClaveOrdenMicro(a)) - new Date(cmjClaveOrdenMicro(b)));
 }
 export function cmjStatusFromDelta(d, ambarPct, rojoPct) {
   if (d === null || d === undefined) return "gray";
@@ -486,7 +492,7 @@ export function cmjBuildPlayers(rows, microciclos, ambarPct, rojoPct, individual
       let prevMeta = null;
       for (let k = idx - 1; k >= 0; k--) {
         const cand = microResults.get(microList[k].id);
-        if (cand && cand.inicio) { prev = cand; prevMeta = microList[k]; break; }
+        if (cand && cand.inicio && cand.inicio.dateKey < curr.inicio.dateKey) { prev = cand; prevMeta = microList[k]; break; }
       }
       if (!prev) return;
 
@@ -680,4 +686,74 @@ export function cmjVentanasMicrociclo(microciclos) {
 }
 export function cmjMicroDeFecha(fecha, ventanas) {
   return ventanas.find((v) => fecha >= v.desde && fecha <= v.hasta) || null;
+}
+
+// ---------------------------------------------------------------------------
+// Progresión: evolución de cada jugador a lo largo de sus Inicios.
+// Solo se usan los tests de Inicio (siempre el mismo momento de la semana), así
+// la progresión no se mezcla con la fatiga de MD-2 y MD+1.
+// ---------------------------------------------------------------------------
+export const CMJ_PROG_MIN_INICIOS = 3;
+export const CMJ_PROG_VARIABLES = ["altura", "potenciaRel", "fuerzaRel", "velocidad"];
+
+// Línea base: media de los n primeros valores (n=1 → el primer Inicio).
+export function cmjProgBase(valores, n) {
+  const usados = valores.slice(0, n);
+  return usados.length ? usados.reduce((s, v) => s + v, 0) / usados.length : null;
+}
+
+// "Ruido normal" del jugador en una variable, en %. Altura, potencia y fuerza
+// usan el mismo umbral que las alertas (el individual si hay Inicios suficientes,
+// si no el general). La velocidad no tiene umbral propio: sale de la altura
+// (v = √(2gh)), así que su variación relativa es la mitad que la de la altura.
+export function cmjProgRuido(player, metricKey) {
+  const u = player.umbral || {};
+  if (metricKey === "velocidad") {
+    const a = u.altura;
+    return a ? { pct: a.ambarPct / 2, personalizado: !!a.personalizado } : { pct: CMJ_UMBRAL_DEFECTO.ambarPct / 2, personalizado: false };
+  }
+  const x = u[metricKey];
+  return x ? { pct: x.ambarPct, personalizado: !!x.personalizado } : { pct: CMJ_UMBRAL_DEFECTO.ambarPct, personalizado: false };
+}
+
+// Serie de una variable para un jugador: valores y fechas de sus Inicios,
+// línea base, último valor, mejor marca y estado frente al ruido normal.
+// estado: "m" mejora · "e" estable · "b" baja · "n" pocos datos.
+export function cmjProgVariable(player, metricKey, nBase) {
+  const metric = CMJ_METRICS[metricKey];
+  const puntos = (player.inicios || []).map((r) => ({ v: metric.get(r), fecha: r.dateKey })).filter((p) => p.v != null);
+  const valores = puntos.map((p) => p.v);
+  const fechas = puntos.map((p) => p.fecha);
+  const ruido = cmjProgRuido(player, metricKey);
+  const base = cmjProgBase(valores, nBase);
+  const out = { key: metricKey, valores, fechas, base, ruido: ruido.pct, personalizado: ruido.personalizado, n: valores.length, ultimo: null, previo: null, mejor: null, d: null, mejorPct: null, vsAnterior: null, estado: "n" };
+  if (!valores.length || !base) return out;
+  out.ultimo = valores[valores.length - 1];
+  out.previo = valores.length > 1 ? valores[valores.length - 2] : null;
+  out.mejor = Math.max(...valores);
+  out.d = ((out.ultimo - base) / base) * 100;
+  out.mejorPct = ((out.mejor - base) / base) * 100;
+  out.vsAnterior = out.previo ? ((out.ultimo - out.previo) / out.previo) * 100 : null;
+  if (valores.length >= CMJ_PROG_MIN_INICIOS) out.estado = out.d > ruido.pct ? "m" : out.d < -ruido.pct ? "b" : "e";
+  return out;
+}
+
+// Las cuatro variables de un jugador, en el orden de CMJ_PROG_VARIABLES.
+export function cmjProgJugador(player, nBase) {
+  return CMJ_PROG_VARIABLES.map((k) => cmjProgVariable(player, k, nBase));
+}
+
+// Perfil de cambio (rombo): % del último Inicio y de la mejor marca frente a la
+// línea base, por variable. Para un solo jugador es su perfil; con varios, la
+// media de los que tienen al menos 3 Inicios en esa variable.
+export function cmjProgPerfil(jugadores) {
+  const ult = [], mej = [];
+  let n = 0;
+  CMJ_PROG_VARIABLES.forEach((_, k) => {
+    const con = jugadores.filter((j) => j[k] && j[k].n >= CMJ_PROG_MIN_INICIOS && j[k].d != null);
+    if (k === 0) n = con.length;
+    ult.push(con.length ? con.reduce((s, j) => s + j[k].d, 0) / con.length : 0);
+    mej.push(con.length ? con.reduce((s, j) => s + j[k].mejorPct, 0) / con.length : 0);
+  });
+  return { ult, mej, n };
 }
