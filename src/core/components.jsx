@@ -34,7 +34,7 @@ export function VideoEmbed({ url }) {
     return (
       <div style={{ marginTop: 8, position: "relative", width: "100%", paddingTop: "56.25%", borderRadius: 8, overflow: "hidden", background: "#000" }} onClick={(e) => e.stopPropagation()}>
         <iframe
-          src={`https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1`}
+          src={`https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1&mute=1`}
           title="Demostración del ejercicio"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen
@@ -77,6 +77,12 @@ export function VideoEmbed({ url }) {
             src={url}
             poster={urlPortada(url)}
             controls
+            muted
+            defaultMuted
+            onVolumeChange={(e) => {
+              // Ningún vídeo de la app se oye: si se quita el silencio, se vuelve a poner.
+              if (!e.currentTarget.muted) e.currentTarget.muted = true;
+            }}
             playsInline
             preload="metadata"
             onLoadedMetadata={() => setEstado("listo")}
