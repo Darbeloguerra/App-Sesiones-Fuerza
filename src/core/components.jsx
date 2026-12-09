@@ -463,7 +463,7 @@ export function TareaVisualReal({ tarea }) {
       {tarea.gif ? (
         <div style={{ position: "relative", width: 42, height: 42, borderRadius: dsR.md, flexShrink: 0, background: ds.surface, display: "flex", alignItems: "center", justifyContent: "center" }}>
           {miniaturaTarea(tarea.gif) && (
-            <img src={miniaturaTarea(tarea.gif)} alt="" style={{ width: 42, height: 42, borderRadius: dsR.md, objectFit: "cover", display: "block", position: "absolute", inset: 0 }} />
+            <img src={miniaturaTarea(tarea.gif)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ width: 42, height: 42, borderRadius: dsR.md, objectFit: "cover", display: "block", position: "absolute", inset: 0 }} />
           )}
           {(extractYouTubeId(tarea.gif) || esVideoDirecto(tarea.gif)) && (
             <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: miniaturaTarea(tarea.gif) ? "rgba(0,0,0,0.25)" : "transparent", borderRadius: dsR.md }}>
