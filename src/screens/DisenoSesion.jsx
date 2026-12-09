@@ -2365,6 +2365,9 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
   // automático). No se guarda como columna: al abrir una sesión ya guardada se
   // deduce de cuántas tareas de Movilidad tiene cada fecha.
   const [cantidadMovilidad, setCantidadMovilidad] = useState(1);
+  // Prescripción común a los ejercicios de movilidad del pool automático.
+  const [prescMovilidad, setPrescMovilidad] = useState({ modo: "reps", series: "", cantidad: "" });
+  const [movilidadFilas, setMovilidadFilas] = useState({}); // id -> { ejercicio_id, fecha }
   const [tareaMovilidadManual, setTareaMovilidadManual] = useState(null);
   const [modoPreventivo, setModoPreventivo] = useState(() => {
     const cantidadInicial = (() => {
@@ -2573,6 +2576,11 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
         } else {
           setModoMovilidad("automatico"); // se conservan los ya asignados (conservarMovilidad)
           setCantidadMovilidad(Math.max(1, ...Object.values(movilidadPorFecha).map((ids) => ids.length)));
+          const t0 = tareasMovilidad[0];
+          setPrescMovilidad({ modo: t0.modo || "reps", series: t0.series ?? "", cantidad: t0.cantidad ?? "" });
+          const filas = {};
+          tareasMovilidad.forEach((t) => { filas[t.id] = { ejercicio_id: t.ejercicio_id, fecha: t.fecha || "" }; });
+          setMovilidadFilas(filas);
         }
       }
 
@@ -2929,7 +2937,30 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
         const fechasASortear = [];
         for (const fecha of fechas) {
           const idsExistentes = movilidadTareaIdsPorFecha[fecha] || [];
-          if (conservarMovilidad && idsExistentes.length) idsExistentes.forEach((id) => keepTareaIds.add(id));
+          if (conservarMovilidad && idsExistentes.length) {
+            // Se conservan los ejercicios; solo se actualiza la prescripción.
+            for (const id of idsExistentes) {
+              const fila = movilidadFilas[id];
+              if (!fila) { keepTareaIds.add(id); continue; }
+              const saved = await guardarFilaConParcial(parcialRef.current, "tareas", {
+                id,
+                sesion_id: savedSesion.id,
+                bloque_sesion: "Movilidad",
+                ejercicio_id: fila.ejercicio_id,
+                fecha,
+                modo: prescMovilidad.modo || "reps",
+                series: prescMovilidad.series,
+                cantidad: prescMovilidad.cantidad,
+                rir: "",
+                tipo_resistencia: "",
+                material: "",
+                nota: "",
+                circuito_id: "",
+                orden_en_circuito: "",
+              });
+              keepTareaIds.add(saved.id);
+            }
+          }
           else fechasASortear.push(fecha);
         }
         if (poolMovilidad.length) {
@@ -2952,9 +2983,9 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
                 bloque_sesion: "Movilidad",
                 ejercicio_id: elegidos[k].id,
                 fecha,
-                modo: "",
-                series: "",
-                cantidad: "",
+                modo: prescMovilidad.modo || "reps",
+                series: prescMovilidad.series,
+                cantidad: prescMovilidad.cantidad,
                 rir: "",
                 tipo_resistencia: "",
                 material: "",
@@ -3438,6 +3469,26 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
                                 ))}
                               </select>
                             </label>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                              <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ fontSize: 13, color: ds.inkSecondary }}>Series</span>
+                                <select value={String(prescMovilidad.series ?? "")} onChange={(e) => setPrescMovilidad((p) => ({ ...p, series: e.target.value }))} style={campoSelectReal({ maxWidth: 90 })}>
+                                  <option value="">—</option>
+                                  {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                                </select>
+                              </label>
+                              <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ fontSize: 13, color: ds.inkSecondary }}>Cantidad</span>
+                                <select value={String(prescMovilidad.cantidad ?? "")} onChange={(e) => setPrescMovilidad((p) => ({ ...p, cantidad: e.target.value }))} style={campoSelectReal({ maxWidth: 90 })}>
+                                  <option value="">—</option>
+                                  {[5, 6, 8, 10, 12, 15, 20, 30, 45, 60].map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                                </select>
+                              </label>
+                              <select value={prescMovilidad.modo || "reps"} onChange={(e) => setPrescMovilidad((p) => ({ ...p, modo: e.target.value }))} style={campoSelectReal({ maxWidth: 150 })}>
+                                <option value="reps">Repeticiones</option>
+                                <option value="tiempo">Segundos</option>
+                              </select>
+                            </div>
                             <div style={{ fontSize: 12.5, color: ds.inkSecondary }}>
                               {conservarMovilidad && nAsignadas
                                 ? "Se conservan los ejercicios de Movilidad ya asignados a esta sesión. Cambia la cantidad o el modo si quieres volver a sortearlos."
