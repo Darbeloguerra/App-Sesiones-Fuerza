@@ -157,3 +157,7 @@ export function BotonIcono({ titulo, onClick, children }) {
     </button>
   );
 }
+
+// Portada de un vídeo subido por la app: misma ruta con extensión .jpg (la guarda
+// la subida junto al vídeo). Solo para vídeos propios (Supabase Storage).
+export const urlPortadaVideo = (u) => (u && /\/storage\/v1\/object\/public\/videos\//.test(u) ? u.replace(/\.(mp4|webm|mov|m4v)(\?.*)?$/i, ".jpg") : null);
