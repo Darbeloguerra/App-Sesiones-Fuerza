@@ -24,7 +24,7 @@ import { todayStr, fmtHaceDias } from "../calc/fechas.js";
 import { DisenoSesionReal } from "./DisenoSesion.jsx";
 import { ListaPlantillasReal } from "./BibliotecaSesiones.jsx";
 import { AltaRapidaEjerciciosReal } from "./AltaRapidaEjercicios.jsx";
-import { GridConPanel, TarjetaBiblioteca, PanelAncho, TituloTarjeta, PastillaTarjeta, metaTarjeta, AccionesTarjeta, BotonIcono } from "./bibliotecaTarjetas.jsx";
+import { urlPortadaVideo, GridConPanel, TarjetaBiblioteca, PanelAncho, TituloTarjeta, PastillaTarjeta, metaTarjeta, AccionesTarjeta, BotonIcono } from "./bibliotecaTarjetas.jsx";
 import { ListaEnlacesVideoReal, BotonSubirVideo } from "./SubidaVideos.jsx";
 
 const BLOQUES_BIBLIOTECA = ["Fuerza", "Específicas", "Core", "Movilidad", "Preventivo", "Resistencia"];
@@ -94,7 +94,9 @@ function TagBibliotecaReal({ color = ds.inkSecondary, solido, children }) {
 
 function MiniaturaEjercicioReal({ ejercicio, color, Icono, variantesCount, personalizado }) {
   const url = ejercicio.gif_url;
-  const miniatura = url ? miniaturaTarea(url) : null;
+  const [portadaRota, setPortadaRota] = useState(false);
+  // Un vídeo subido por la app no tiene miniatura propia: se usa su portada (.jpg).
+  const miniatura = url ? miniaturaTarea(url) || (portadaRota ? null : urlPortadaVideo(url)) : null;
   const tieneVideo = !!url && (extractYouTubeId(url) || esVideoDirecto(url));
   return (
     <div
@@ -109,7 +111,7 @@ function MiniaturaEjercicioReal({ ejercicio, color, Icono, variantesCount, perso
       }}
     >
       {miniatura ? (
-        <img src={miniatura} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        <img src={miniatura} alt="" onError={() => setPortadaRota(true)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
         <Icono size={30} color="#fff" style={{ opacity: 0.5 }} />
       )}
