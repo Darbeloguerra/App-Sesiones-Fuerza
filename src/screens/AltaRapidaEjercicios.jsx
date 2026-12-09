@@ -544,7 +544,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
       </div>
       {reproduciendo && (
         <div role="dialog" aria-label="Vídeo" onClick={cerrarReproductor} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.85)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 16 }}>
-          <video src={reproduciendo.src} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} style={{ maxWidth: "100%", maxHeight: "75vh", borderRadius: dsR.lg, background: "#000" }} />
+          <video src={reproduciendo.src} controls autoPlay muted playsInline onVolumeChange={(e) => { if (!e.currentTarget.muted) e.currentTarget.muted = true; }} onClick={(e) => e.stopPropagation()} style={{ maxWidth: "100%", maxHeight: "75vh", borderRadius: dsR.lg, background: "#000" }} />
           <button type="button" onClick={cerrarReproductor} style={botonNeutro}>
             Cerrar
           </button>
