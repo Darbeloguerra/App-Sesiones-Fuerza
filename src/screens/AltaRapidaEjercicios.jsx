@@ -3,7 +3,7 @@ import { ds, dsF, dsR } from "../core/designSystem.jsx";
 import { api } from "../core/backend.js";
 import { extractYouTubeId, esVideoDirecto } from "../core/hooks.js";
 import { TAGS_DESCRIPTIVOS_BIBLIOTECA, TAGS_MOVILIDAD, tagsDeZonaRegion } from "../core/components.jsx";
-import { optimizarVideo, soportaOptimizarVideo } from "../core/optimizarVideo.js";
+import { optimizarVideo, portadaDeVideo, soportaOptimizarVideo } from "../core/optimizarVideo.js";
 import { LIMITE_VIDEO_BYTES, mensajeErrorSubida } from "./SubidaVideos.jsx";
 
 // Añadir varios ejercicios de una vez, con o sin vídeo.
@@ -20,6 +20,26 @@ const mb = (b) => `${(b / 1048576).toFixed(1).replace(".", ",")} MB`;
 const extDe = (file) => (file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "mp4");
 const norm = (s) => (s || "").trim().toLowerCase();
 const sinVideoDe = (e) => !(e.gif_url || Object.values(e.videos_variantes || {}).some(Boolean));
+const CLAVE_BORRADOR = "altaRapidaBorrador";
+const leerBorrador = () => {
+  try {
+    const t = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || "null");
+    return t && Array.isArray(t.filas) ? t : null;
+  } catch {
+    return null;
+  }
+};
+const escribirBorrador = (def, filas) => {
+  try {
+    const guardables = filas
+      .filter((f) => f.estado !== "ok" && (f.nombre.trim() || f.url.trim() || (f.vid && f.vid.urlSubida)))
+      .map((f) => ({ nombre: f.nombre, b: f.b, z: f.z, l: f.l, region: f.region, catId: f.catId, base: f.base, url: f.url, c: f.c, vid: f.vid && f.vid.urlSubida ? { nombreArchivo: f.vid.nombreArchivo || (f.vid.file && f.vid.file.name) || "vídeo", urlSubida: f.vid.urlSubida } : null }));
+    if (guardables.length) localStorage.setItem(CLAVE_BORRADOR, JSON.stringify({ def, filas: guardables }));
+    else localStorage.removeItem(CLAVE_BORRADOR);
+  } catch {
+    /* sin almacenamiento: la tanda sigue funcionando, solo que no se recupera */
+  }
+};
 const enlaceValido = (u) => !!extractYouTubeId(u) || esVideoDirecto(u);
 
 const etiquetaMono = { fontFamily: dsF.mono, fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase", color: ds.inkMuted, fontWeight: 600 };
@@ -48,16 +68,34 @@ function Selector({ etiqueta, valor, onCambio, opciones, vacio }) {
 }
 
 export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, onVolver }) {
-  const [def, setDef] = useState({ b: "Fuerza", z: "", l: "" });
-  const [filas, setFilas] = useState([]);
+  // Tanda recuperada: si la pantalla se recargó (o se cerró) sin guardar, vuelven
+  // las filas y los vídeos que ya estaban subidos. Los que estaban a medias hay
+  // que elegirlos otra vez.
+  const [borrador] = useState(() => leerBorrador());
+  const contInicial = useRef(0);
+  const filasIniciales = useRef(
+    (borrador ? borrador.filas : []).map((f) => ({
+      id: ++contInicial.current,
+      ...f,
+      c: f.c || {},
+      abierta: false,
+      estado: "",
+      vid: f.vid ? { file: null, nombreArchivo: f.vid.nombreArchivo, posterUrl: "", fase: "listo", p: 100, out: null, ext: "", poster: null, urlSubida: f.vid.urlSubida, error: "" } : null,
+    }))
+  );
+  const [def, setDef] = useState(borrador && borrador.def ? borrador.def : { b: "Fuerza", z: "", l: "" });
+  const [filas, setFilas] = useState(filasIniciales.current);
+  const [nRecuperadas, setNRecuperadas] = useState(filasIniciales.current.length);
   const [lista, setLista] = useState("");
+  const [modoVideo, setModoVideo] = useState("auto");
+  const modoRef = useRef("auto");
   const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState("");
   const [confirmarSalir, setConfirmarSalir] = useState(false);
-  const filasRef = useRef([]);
+  const filasRef = useRef(filasIniciales.current);
   const colaRef = useRef([]);
   const corriendoRef = useRef(false);
-  const contRef = useRef(0);
+  const contRef = useRef(contInicial.current);
   const catDefecto = categorias[0]?.id || "";
 
   const fijar = (nuevas) => {
@@ -69,10 +107,14 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
 
   useEffect(
     () => () => {
-      filasRef.current.forEach((f) => f.vid && URL.revokeObjectURL(f.vid.url));
+      filasRef.current.forEach((f) => f.vid && f.vid.posterUrl && URL.revokeObjectURL(f.vid.posterUrl));
     },
     []
   );
+
+  useEffect(() => {
+    escribirBorrador(def, filas);
+  }, [def, filas]);
 
   const filaNueva = (extra) => ({ id: ++contRef.current, nombre: "", b: def.b, z: def.z, l: def.l, region: "", catId: catDefecto, base: "", url: "", c: {}, abierta: false, estado: "", vid: null, ...extra });
 
@@ -81,15 +123,15 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
     const f = filasRef.current.find((x) => x.id === id);
     if (!f || !f.vid) return;
     const v = f.vid;
-    const origen = v.out || v.file;
     const ext = v.out ? v.ext : extDe(v.file);
+    const origen = v.out || (v.file.type ? v.file : new Blob([v.file], { type: ext === "mp4" ? "video/mp4" : "video/quicktime" }));
     if (origen.size > LIMITE_VIDEO_BYTES) {
       cambiarVid(id, { fase: "error", error: `Pesa ${mb(origen.size)}; el límite es 50 MB.` });
       return;
     }
     cambiarVid(id, { fase: "sub", error: "" });
     try {
-      const r = await api.subirVideoEjercicio(origen, ext, v.out ? v.poster : null);
+      const r = await api.subirVideoEjercicio(origen, ext, v.poster);
       cambiarVid(id, { fase: "listo", urlSubida: r.url });
     } catch (e) {
       cambiarVid(id, { fase: "error", error: mensajeErrorSubida(e) });
@@ -102,6 +144,23 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
       const id = colaRef.current.shift();
       const f = filasRef.current.find((x) => x.id === id);
       if (!f || !f.vid) continue;
+      // Modo automático: el original se sube tal cual si cabe en el límite (sin la
+      // espera de la optimización); solo se optimiza si pesa demasiado.
+      const alSubirOriginal = async () => {
+        let poster = null;
+        try {
+          poster = await portadaDeVideo(f.vid.file);
+        } catch {
+          poster = null;
+        }
+        cambiarVid(id, { out: null, poster, posterUrl: poster ? URL.createObjectURL(poster) : "", p: 100 });
+        subirFila(id);
+      };
+      if (modoRef.current === "auto" && f.vid.file.size <= LIMITE_VIDEO_BYTES) {
+        cambiarVid(id, { fase: "sub", p: 100 });
+        await alSubirOriginal();
+        continue;
+      }
       cambiarVid(id, { fase: "opt", p: 0 });
       let ultimo = 0;
       try {
@@ -112,20 +171,21 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
             cambiarVid(id, { p: Math.round(p) });
           }
         });
-        cambiarVid(id, { out: r.blob, ext: r.ext, poster: r.poster, p: 100 });
+        cambiarVid(id, { out: r.blob, ext: r.ext, poster: r.poster, posterUrl: r.poster ? URL.createObjectURL(r.poster) : "", p: 100 });
       } catch (e) {
         if (f.vid.file.size > LIMITE_VIDEO_BYTES) {
           cambiarVid(id, { fase: "error", error: `${e.message} Pesa ${mb(f.vid.file.size)} y el límite es 50 MB.` });
           continue;
         }
-        cambiarVid(id, { out: null });
+        await alSubirOriginal();
+        continue;
       }
       subirFila(id);
     }
     corriendoRef.current = false;
   };
   const anadirVideos = (files) => {
-    const nuevas = [...files].map((file) => filaNueva({ vid: { file, url: URL.createObjectURL(file), fase: "cola", p: 0, out: null, ext: "", poster: null, urlSubida: "", error: "" } }));
+    const nuevas = [...files].map((file) => filaNueva({ vid: { file, nombreArchivo: file.name, posterUrl: "", fase: "cola", p: 0, out: null, ext: "", poster: null, urlSubida: "", error: "" } }));
     fijar([...filasRef.current, ...nuevas]);
     nuevas.forEach((n) => colaRef.current.push(n.id));
     procesar();
@@ -138,13 +198,14 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
   };
   const quitar = (id) => {
     const f = filasRef.current.find((x) => x.id === id);
-    if (f && f.vid) URL.revokeObjectURL(f.vid.url);
+    if (f && f.vid && f.vid.posterUrl) URL.revokeObjectURL(f.vid.posterUrl);
     colaRef.current = colaRef.current.filter((x) => x !== id);
     fijar(filasRef.current.filter((x) => x.id !== id));
   };
   const vaciar = () => {
-    filasRef.current.forEach((f) => f.vid && URL.revokeObjectURL(f.vid.url));
+    filasRef.current.forEach((f) => f.vid && f.vid.posterUrl && URL.revokeObjectURL(f.vid.posterUrl));
     colaRef.current = [];
+    setNRecuperadas(0);
     fijar([]);
     setErrorGuardar("");
   };
@@ -215,7 +276,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
     if (ok) {
       const ids = new Set(listas.map((f) => f.id));
       fijar(filasRef.current.map((f) => (ids.has(f.id) ? { ...f, estado: "ok" } : f)));
-    } else setErrorGuardar("No se pudo guardar la tanda. Comprueba la conexión e inténtalo de nuevo: lo escrito sigue aquí.");
+    } else setErrorGuardar("No se pudo guardar la tanda. Comprueba la conexión e inténtalo de nuevo. Si vuelve a fallar, recarga la página: la tanda se recupera.");
   };
 
   const salir = () => {
@@ -272,6 +333,19 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
         <div style={{ ...tarjeta, marginBottom: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           <h2 style={{ margin: 0, fontFamily: dsF.display, fontSize: 14, fontWeight: 700 }}>Desde vídeos</h2>
           <p style={{ margin: 0, fontSize: 12, color: ds.inkSecondary }}>Elige varios vídeos del carrete. Se optimizan uno tras otro en el iPad mientras escribes los nombres; no cierres la pantalla.</p>
+          <Selector
+            etiqueta="Vídeos"
+            valor={modoVideo}
+            onCambio={(x) => {
+              modoRef.current = x;
+              setModoVideo(x);
+            }}
+            opciones={[
+              ["auto", "Automático: sube el original si pesa menos de 50 MB"],
+              ["siempre", "Optimizar siempre (más lento)"],
+            ]}
+          />
+          {modoVideo === "auto" && <div style={{ fontSize: 11.5, color: ds.inkMuted }}>Los originales del iPad se ven en iPhone y iPad; en Android u ordenador pueden no verse. Los que pesen más de 50 MB se optimizan.</div>}
           {!soportaOptimizarVideo() && <div style={{ fontSize: 11.5, color: ds.warning }}>Este navegador no puede optimizar vídeos: solo se subirán tal cual los que pesen menos de 50 MB.</div>}
           <label style={{ ...botonSolido, cursor: "pointer" }}>
             Elegir vídeos…
@@ -297,6 +371,11 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
         </div>
       </div>
 
+      {nRecuperadas > 0 && pendientes.length > 0 && (
+        <div style={{ ...tarjeta, borderColor: ds.accent, fontSize: 13, color: ds.inkSecondary }}>
+          Se ha recuperado la tanda anterior ({nRecuperadas} {nRecuperadas === 1 ? "fila" : "filas"}). Los vídeos que ya estaban subidos no hay que subirlos otra vez; los que estaban a medias hay que elegirlos de nuevo.
+        </div>
+      )}
       {filas.length === 0 && (
         <div style={{ border: `1px dashed ${ds.border}`, borderRadius: dsR.xl, padding: 22, textAlign: "center", color: ds.inkSecondary, fontSize: 13, marginBottom: 14 }}>
           Todavía no hay nada en la tanda. Elige vídeos o pega una lista de nombres.
@@ -313,8 +392,8 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
           <div key={f.id} style={{ background: ds.surface, border: `1px solid ${ok ? `${ds.success}88` : e.k === "mal" ? `${ds.danger}88` : ds.border}`, borderRadius: dsR.xl, padding: 10, marginBottom: 8, display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <div style={{ width: 64, height: 36, borderRadius: dsR.md, background: `linear-gradient(135deg, ${ds.chart2}, ${ds.surfaceRaised})`, flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                {v ? (
-                  <video src={`${v.url}#t=0.5`} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", background: "#000" }} />
+                {v && v.posterUrl ? (
+                  <img src={v.posterUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 ) : (
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" opacity=".7">
                     <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
@@ -364,7 +443,8 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: ds.inkSecondary }}>
               {v ? (
                 <span>
-                  {v.file.name} · {mb(v.file.size)}
+                  {v.file ? `${v.file.name} · ${mb(v.file.size)}` : `${v.nombreArchivo} · recuperado`}
+                  {!v.out && (v.fase === "sub" || v.fase === "listo") && v.file && " · sin optimizar"}
                   {v.out && (
                     <>
                       {" "}→ <b style={{ color: ds.success }}>{mb(v.out.size)}</b>
