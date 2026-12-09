@@ -47,6 +47,11 @@ export function optimizarVideo(file, onProgreso) {
         /* nada que pausar */
       }
       v.removeAttribute("src");
+      try {
+        v.load(); // suelta el decodificador de vídeo (en Safari, si no, se acumulan)
+      } catch {
+        /* nada que soltar */
+      }
       v.remove();
       URL.revokeObjectURL(url);
     };
@@ -96,7 +101,17 @@ export function optimizarVideo(file, onProgreso) {
         }
         if (onProgreso) onProgreso(100);
         const ext = mime.includes("mp4") ? "mp4" : "webm";
-        (posterP || sacarPoster()).then((poster) => resolve({ blob: salida, ext, poster }));
+        (posterP || sacarPoster()).then((poster) => {
+          // Libera la grabación y el lienzo: con muchos vídeos seguidos, Safari acaba sin memoria.
+          try {
+            rec.stream.getTracks().forEach((t) => t.stop());
+          } catch {
+            /* sin pistas */
+          }
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve({ blob: salida, ext, poster });
+        });
       };
       // Un fotograma de canvas por cada fotograma nuevo del vídeo (si el navegador lo permite).
       const siguiente = () => {
@@ -130,6 +145,60 @@ export function optimizarVideo(file, onProgreso) {
           }
           fallar("El navegador no dejó reproducir el vídeo para optimizarlo.");
         });
+    };
+    v.src = url;
+  });
+}
+
+// Portada (JPEG) de un vídeo que se sube tal cual, sin optimizar: Safari no
+// enseña ningún fotograma de un vídeo hasta pulsar play. Devuelve null si no se
+// puede sacar (el vídeo se sube igualmente).
+export function portadaDeVideo(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "metadata";
+    let hecho = false;
+    const fin = (blob) => {
+      if (hecho) return;
+      hecho = true;
+      clearTimeout(t);
+      v.removeAttribute("src");
+      try {
+        v.load();
+      } catch {
+        /* nada que soltar */
+      }
+      URL.revokeObjectURL(url);
+      resolve(blob);
+    };
+    const t = setTimeout(() => fin(null), 8000);
+    v.onerror = () => fin(null);
+    v.onloadedmetadata = () => {
+      try {
+        v.currentTime = Math.min(0.5, (v.duration || 1) / 2);
+      } catch {
+        fin(null);
+      }
+    };
+    v.onseeked = () => {
+      try {
+        const H = Math.min(ALTO_VIDEO, v.videoHeight);
+        const W = Math.round((v.videoWidth * H) / v.videoHeight / 2) * 2;
+        const canvas = document.createElement("canvas");
+        canvas.width = W;
+        canvas.height = H;
+        canvas.getContext("2d").drawImage(v, 0, 0, W, H);
+        canvas.toBlob((b) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          fin(b && b.size ? b : null);
+        }, "image/jpeg", 0.8);
+      } catch {
+        fin(null);
+      }
     };
     v.src = url;
   });
