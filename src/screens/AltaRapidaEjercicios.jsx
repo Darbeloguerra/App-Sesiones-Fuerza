@@ -90,6 +90,19 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
   const [filas, setFilas] = useState(filasIniciales.current);
   const [nRecuperadas, setNRecuperadas] = useState(filasIniciales.current.length);
   const [lista, setLista] = useState("");
+  // Reproductor: tocar la miniatura de una fila con vídeo lo abre, para saber qué
+  // ejercicio es antes de ponerle nombre. Solo hay un reproductor a la vez.
+  const [reproduciendo, setReproduciendo] = useState(null);
+  const abrirReproductor = (v) => {
+    if (!v) return;
+    setReproduciendo({ src: v.file ? URL.createObjectURL(v.file) : v.urlSubida, local: !!v.file, titulo: v.nombreArchivo });
+  };
+  const cerrarReproductor = () => {
+    setReproduciendo((r) => {
+      if (r && r.local) URL.revokeObjectURL(r.src);
+      return null;
+    });
+  };
   const [modoVideo, setModoVideo] = useState("auto");
   const modoRef = useRef("auto");
   const [guardando, setGuardando] = useState(false);
@@ -398,15 +411,28 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
         return (
           <div key={f.id} style={{ background: ds.surface, border: `1px solid ${ok ? `${ds.success}88` : e.k === "mal" ? `${ds.danger}88` : ds.border}`, borderRadius: dsR.xl, padding: 10, marginBottom: 8, display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <div style={{ width: 64, height: 36, borderRadius: dsR.md, background: `linear-gradient(135deg, ${ds.chart2}, ${ds.surfaceRaised})`, flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <button
+                type="button"
+                aria-label={v ? "Reproducir el vídeo" : undefined}
+                disabled={!v}
+                onClick={() => abrirReproductor(v)}
+                style={{ position: "relative", padding: 0, border: 0, cursor: v ? "pointer" : "default", width: 64, height: 36, borderRadius: dsR.md, background: `linear-gradient(135deg, ${ds.chart2}, ${ds.surfaceRaised})`, flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
                 {v && v.posterUrl ? (
                   <img src={v.posterUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                ) : (
+                ) : !v ? (
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" opacity=".7">
                     <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
                   </svg>
+                ) : null}
+                {v && (
+                  <span style={{ position: "absolute", width: 20, height: 20, borderRadius: "50%", background: "rgba(10,18,32,0.65)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <svg width="9" height="9" viewBox="0 0 10 10">
+                      <path d="M2 1l7 4-7 4z" fill="#fff" />
+                    </svg>
+                  </span>
                 )}
-              </div>
+              </button>
               <input value={f.nombre} disabled={ok} onChange={(ev) => cambiarFila(f.id, { nombre: ev.target.value })} placeholder="Nombre del ejercicio" style={{ ...campo, flex: "1 1 200px", width: "auto" }} />
               {!ok && e.k === "ex" && <span style={chip(ds.accent, `${ds.accent}66`)}>Ya existe</span>}
               {!ok && e.k === "nuevo" && <span style={chip()}>Nuevo</span>}
@@ -516,6 +542,14 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
           </button>
         </div>
       </div>
+      {reproduciendo && (
+        <div role="dialog" aria-label="Vídeo" onClick={cerrarReproductor} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.85)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 16 }}>
+          <video src={reproduciendo.src} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} style={{ maxWidth: "100%", maxHeight: "75vh", borderRadius: dsR.lg, background: "#000" }} />
+          <button type="button" onClick={cerrarReproductor} style={botonNeutro}>
+            Cerrar
+          </button>
+        </div>
+      )}
     </div>
   );
 }
