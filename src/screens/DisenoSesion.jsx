@@ -2361,6 +2361,10 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
   // (N>0 = automático, N=0 = no incluir), así que el valor inicial se
   // deriva de ese mismo número en vez de asumir siempre automático.
   const [modoMovilidad, setModoMovilidad] = useState("automatico");
+  // Cuántos ejercicios del pool rotativo de Movilidad entran en cada fecha (modo
+  // automático). No se guarda como columna: al abrir una sesión ya guardada se
+  // deduce de cuántas tareas de Movilidad tiene cada fecha.
+  const [cantidadMovilidad, setCantidadMovilidad] = useState(1);
   const [tareaMovilidadManual, setTareaMovilidadManual] = useState(null);
   const [modoPreventivo, setModoPreventivo] = useState(() => {
     const cantidadInicial = (() => {
@@ -2413,7 +2417,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
 
   const [previousTareaIds, setPreviousTareaIds] = useState([]);
   const [cmjTareaId, setCmjTareaId] = useState(null);
-  const [movilidadTareaIdsPorFecha, setMovilidadTareaIdsPorFecha] = useState({});
+  const [movilidadTareaIdsPorFecha, setMovilidadTareaIdsPorFecha] = useState({}); // fecha -> [id, id, ...]
   const [preventivoTareaIdsPorFecha, setPreventivoTareaIdsPorFecha] = useState({}); // fecha -> [id, id, ...]
   const [previousCircuitoIds, setPreviousCircuitoIds] = useState([]);
   const [cargandoExistente, setCargandoExistente] = useState(isEditing || esReutilizacion);
@@ -2534,13 +2538,6 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
         setCmjActiva(true);
         setCmjTareaId(cmjTarea.id);
       }
-      const mapaPorFecha = (nombreBloque) => {
-        const mapa = {};
-        tareas.filter((t) => t.bloque_sesion === nombreBloque).forEach((t) => {
-          mapa[t.fecha || ""] = t.id;
-        });
-        return mapa;
-      };
       const mapaPorFechaArray = (nombreBloque) => {
         const mapa = {};
         tareas.filter((t) => t.bloque_sesion === nombreBloque).forEach((t) => {
@@ -2550,7 +2547,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
         });
         return mapa;
       };
-      const movilidadPorFecha = mapaPorFecha("Movilidad");
+      const movilidadPorFecha = mapaPorFechaArray("Movilidad");
       const preventivoPorFecha = mapaPorFechaArray("Preventivo");
       setMovilidadTareaIdsPorFecha(movilidadPorFecha);
       setPreventivoTareaIdsPorFecha(preventivoPorFecha);
@@ -2575,6 +2572,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
           setConservarMovilidad(false);
         } else {
           setModoMovilidad("automatico"); // se conservan los ya asignados (conservarMovilidad)
+          setCantidadMovilidad(Math.max(1, ...Object.values(movilidadPorFecha).map((ids) => ids.length)));
         }
       }
 
@@ -2902,7 +2900,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
       if (modoMovilidadEf === "manual" && tareaMovilidadManual) {
         for (const fecha of fechas) {
           const saved = await guardarFilaConParcial(parcialRef.current, "tareas", {
-            id: movilidadTareaIdsPorFecha[fecha] || undefined,
+            id: (movilidadTareaIdsPorFecha[fecha] || [])[0] || undefined,
             sesion_id: savedSesion.id,
             bloque_sesion: "Movilidad",
             ejercicio_id: tareaMovilidadManual.ejercicioId,
@@ -2930,31 +2928,42 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
         // borrado final no la elimine. Solo se sortea para fechas nuevas.
         const fechasASortear = [];
         for (const fecha of fechas) {
-          const idExistente = movilidadTareaIdsPorFecha[fecha];
-          if (conservarMovilidad && idExistente) keepTareaIds.add(idExistente);
+          const idsExistentes = movilidadTareaIdsPorFecha[fecha] || [];
+          if (conservarMovilidad && idsExistentes.length) idsExistentes.forEach((id) => keepTareaIds.add(id));
           else fechasASortear.push(fecha);
         }
         if (poolMovilidad.length) {
+          // Nunca más ejercicios que los del pool: no se repiten dentro del mismo día.
+          const nMovilidad = Math.min(Math.max(1, Number(cantidadMovilidad) || 1), poolMovilidad.length);
           for (const fecha of fechasASortear) {
-            const elegido = await elegirSiguienteRotacion("movilidad", poolMovilidad);
-            if (!elegido) continue;
-            const saved = await guardarFilaConParcial(parcialRef.current, "tareas", {
-              id: movilidadTareaIdsPorFecha[fecha] || undefined,
-              sesion_id: savedSesion.id,
-              bloque_sesion: "Movilidad",
-              ejercicio_id: elegido.id,
-              fecha,
-              modo: "",
-              series: "",
-              cantidad: "",
-              rir: "",
-              tipo_resistencia: "",
-              material: "",
-              nota: "",
-              circuito_id: "",
-              orden_en_circuito: "",
-            });
-            keepTareaIds.add(saved.id);
+            const idsExistentes = movilidadTareaIdsPorFecha[fecha] || [];
+            let elegidos;
+            try {
+              elegidos = await elegirVariosRotacion("movilidad", poolMovilidad, nMovilidad);
+            } catch (e) {
+              // Si la tabla de rotación no responde, se toman los primeros del pool.
+              console.warn("rotacion: no se pudo leer o guardar el puntero", e);
+              elegidos = poolMovilidad.slice(0, nMovilidad);
+            }
+            for (let k = 0; k < elegidos.length; k++) {
+              const saved = await guardarFilaConParcial(parcialRef.current, "tareas", {
+                id: idsExistentes[k] || undefined,
+                sesion_id: savedSesion.id,
+                bloque_sesion: "Movilidad",
+                ejercicio_id: elegidos[k].id,
+                fecha,
+                modo: "",
+                series: "",
+                cantidad: "",
+                rir: "",
+                tipo_resistencia: "",
+                material: "",
+                nota: "",
+                circuito_id: "",
+                orden_en_circuito: "",
+              });
+              keepTareaIds.add(saved.id);
+            }
           }
         }
       }
@@ -3123,7 +3132,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
     // Duración EFECTIVA: solo tiempo de trabajo. La recuperación es una
     // recomendación aparte (segRec = duración total si se respeta).
     const hayMov = modoMovilidadEf !== "no_incluir";
-    const segMovilidad = hayMov && (modoMovilidadEf === "automatico" || tareaMovilidadManual) ? 300 : 0;
+    const segMovilidad = hayMov && (modoMovilidadEf === "automatico" || tareaMovilidadManual) ? 300 * (modoMovilidadEf === "automatico" ? Math.max(1, Number(cantidadMovilidad) || 1) : 1) : 0;
     const segActivacion = estimarBloqueEfectivoSeg(tareasCardioEf, []) + estimarBloqueEfectivoSeg(tareasEstirEf, []) + segMovilidad;
     const segActivacionRec = estimarBloqueConRecuperacionSeg(tareasCardioEf, [], "Core") + estimarBloqueConRecuperacionSeg(tareasEstirEf, [], "Core") + segMovilidad;
     const nPrev = !marc("preventivo") ? 0 : modoPreventivo === "automatico" ? Number(preventivoCantidad) || 0 : modoPreventivo === "manual" ? tareasPreventivoManual.length : 0;
@@ -3147,7 +3156,7 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
     const itemsAct = [
       ...tareasCardioEf.map((t) => ({ ...lineaTarea(t, "Core"), titulo: `Cardiovascular · ${t.nombre}` })),
       ...tareasEstirEf.map((t) => ({ ...lineaTarea(t, "Core"), titulo: `Estiramiento dinámico · ${t.nombre}` })),
-      ...(segMovilidad ? [{ titulo: "Movilidad", sub: modoMovilidadEf === "automatico" ? "rotación automática, se elige al guardar" : tareaMovilidadManual?.nombre || "—", seg: segMovilidad }] : []),
+      ...(segMovilidad ? [{ titulo: "Movilidad", sub: modoMovilidadEf === "automatico" ? `rotación automática (${Math.max(1, Number(cantidadMovilidad) || 1)}), se elige al guardar` : tareaMovilidadManual?.nombre || "—", seg: segMovilidad }] : []),
     ];
     const bloques = [
       { id: "activacion", nombre: "Activación", marcado: marc("activacion"), seg: segActivacion, segRec: segActivacionRec, detalle: itemsAct.length ? `${itemsAct.length} parte(s)/ejercicio(s)` : "sin contenido", vacio: !itemsAct.length, items: itemsAct },
@@ -3413,14 +3422,30 @@ export function DisenoSesionReal({ sesionExistente, plantilla, fechasSugeridas, 
                       (() => {
                         const poolMov = ejercicios.filter((e) => e.bloque === "Movilidad");
                         const nAsignadas = Object.keys(movilidadTareaIdsPorFecha).length;
+                        const maxMov = Math.min(Math.max(poolMov.length, 1), 10);
+                        const nMov = Math.min(Math.max(1, cantidadMovilidad), maxMov);
                         return (
-                          <div style={{ fontSize: 12.5, color: ds.inkSecondary }}>
-                            {conservarMovilidad && nAsignadas
-                              ? "Se conservan los ejercicios de Movilidad ya asignados a esta sesión. Cambia el modo si quieres volver a sortearlos."
-                              : poolMov.length
-                              ? `La app elegirá automáticamente el siguiente ejercicio del pool de Movilidad (${poolMov.length} en el pool) al guardar. No requiere acción aquí.`
-                              : "No hay ejercicios en el pool de Movilidad todavía — añade alguno en Biblioteca para que este bloque se aplique."}
-                          </div>
+                          <>
+                            <label style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 13, color: ds.inkSecondary }}>Ejercicios de movilidad ese día</span>
+                              <select
+                                value={nMov}
+                                onChange={(e) => { setCantidadMovilidad(Number(e.target.value)); setConservarMovilidad(false); }}
+                                style={campoSelectReal({ maxWidth: 110 })}
+                              >
+                                {Array.from({ length: maxMov }, (_, i) => i + 1).map((n) => (
+                                  <option key={n} value={n}>{n}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <div style={{ fontSize: 12.5, color: ds.inkSecondary }}>
+                              {conservarMovilidad && nAsignadas
+                                ? "Se conservan los ejercicios de Movilidad ya asignados a esta sesión. Cambia la cantidad o el modo si quieres volver a sortearlos."
+                                : poolMov.length
+                                ? `La app elegirá automáticamente los siguientes ${nMov === 1 ? "ejercicio" : nMov + " ejercicios"} del pool de Movilidad (${poolMov.length} en el pool) al guardar. No requiere acción aquí.`
+                                : "No hay ejercicios en el pool de Movilidad todavía — añade alguno en Biblioteca para que este bloque se aplique."}
+                            </div>
+                          </>
                         );
                       })()}
                     {modoMovilidad === "manual" &&
