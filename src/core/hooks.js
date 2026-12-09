@@ -572,10 +572,19 @@ export function esVideoDirecto(url) {
 // en el sitio donde se pinta (ver TareaCardReal/TarjetaEjercicioReal). Si no
 // es ninguna de las dos cosas (GIF antiguo de Drive), se usa el enlace tal
 // cual como imagen.
+// Los vídeos subidos a Supabase Storage llevan una portada .jpg en la misma
+// ruta (la genera la subida). Se usa como miniatura; si no existe, la imagen
+// falla y el sitio donde se pinta cae al icono de play.
+export function portadaDeVideoSubido(url) {
+  return url && /\/storage\/v1\/object\/public\/videos\//.test(url)
+    ? url.replace(/\.(mp4|webm|mov|m4v)(\?.*)?$/i, ".jpg")
+    : null;
+}
+
 export function miniaturaTarea(url) {
   const videoId = extractYouTubeId(url);
   if (videoId) return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
-  if (esVideoDirecto(url)) return null;
+  if (esVideoDirecto(url)) return portadaDeVideoSubido(url);
   return url;
 }
 
