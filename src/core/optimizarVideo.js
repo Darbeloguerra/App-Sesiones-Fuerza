@@ -151,20 +151,29 @@ export function optimizarVideo(file, onProgreso) {
 }
 
 // Portada (JPEG) de un vídeo que se sube tal cual, sin optimizar: Safari no
-// enseña ningún fotograma de un vídeo hasta pulsar play. Devuelve null si no se
-// puede sacar (el vídeo se sube igualmente).
+// enseña ningún fotograma de un vídeo hasta pulsar play. Se reproduce en silencio
+// hasta el primer fotograma real (en iPad, dibujar un vídeo que no ha arrancado
+// da una imagen negra) y se descarta cualquier imagen negra. Devuelve null si no
+// se puede sacar: el vídeo se sube igualmente.
 export function portadaDeVideo(file) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const v = document.createElement("video");
     v.muted = true;
     v.playsInline = true;
-    v.preload = "metadata";
+    v.setAttribute("playsinline", "");
+    v.preload = "auto";
     let hecho = false;
+    let capturando = false;
     const fin = (blob) => {
       if (hecho) return;
       hecho = true;
       clearTimeout(t);
+      try {
+        v.pause();
+      } catch {
+        /* ya parado */
+      }
       v.removeAttribute("src");
       try {
         v.load();
@@ -174,23 +183,31 @@ export function portadaDeVideo(file) {
       URL.revokeObjectURL(url);
       resolve(blob);
     };
-    const t = setTimeout(() => fin(null), 8000);
-    v.onerror = () => fin(null);
-    v.onloadedmetadata = () => {
-      try {
-        v.currentTime = Math.min(0.5, (v.duration || 1) / 2);
-      } catch {
-        fin(null);
-      }
-    };
-    v.onseeked = () => {
+    const t = setTimeout(() => fin(null), 10000);
+    const intentar = () => {
+      if (hecho || capturando) return;
+      if (v.currentTime < 0.4 && v.currentTime < (v.duration || 1) - 0.1) return siguiente();
       try {
         const H = Math.min(ALTO_VIDEO, v.videoHeight);
         const W = Math.round((v.videoWidth * H) / v.videoHeight / 2) * 2;
         const canvas = document.createElement("canvas");
         canvas.width = W;
         canvas.height = H;
-        canvas.getContext("2d").drawImage(v, 0, 0, W, H);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(v, 0, 0, W, H);
+        const muestra = ctx.getImageData(0, 0, W, H);
+        let suma = 0;
+        let n = 0;
+        for (let i = 0; i < muestra.data.length; i += 4 * 97) {
+          suma += muestra.data[i] + muestra.data[i + 1] + muestra.data[i + 2];
+          n += 3;
+        }
+        if (suma / n < 6) {
+          canvas.width = 0;
+          canvas.height = 0;
+          return siguiente(); // fotograma todavía negro: se espera al siguiente
+        }
+        capturando = true;
         canvas.toBlob((b) => {
           canvas.width = 0;
           canvas.height = 0;
@@ -199,6 +216,15 @@ export function portadaDeVideo(file) {
       } catch {
         fin(null);
       }
+    };
+    const siguiente = () => {
+      if (hecho) return;
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(intentar);
+      else requestAnimationFrame(intentar);
+    };
+    v.onerror = () => fin(null);
+    v.onloadedmetadata = () => {
+      v.play().then(siguiente).catch(() => fin(null));
     };
     v.src = url;
   });
