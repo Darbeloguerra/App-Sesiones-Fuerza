@@ -1140,7 +1140,7 @@ function CampoResistenciaTareaReal({ tarea, onCambiar, orden, onSubir, onBajar, 
             style={{ position: "relative", width: 32, height: 32, borderRadius: dsR.md, flexShrink: 0, background: ds.surface, display: "flex", alignItems: "center", justifyContent: "center", border: "none", padding: 0, cursor: tieneVideoJugable ? "pointer" : "default" }}
           >
             {miniaturaTarea(tarea.gif) && (
-              <img src={miniaturaTarea(tarea.gif)} alt="" style={{ width: 32, height: 32, borderRadius: dsR.md, objectFit: "cover", display: "block", position: "absolute", inset: 0 }} />
+              <img src={miniaturaTarea(tarea.gif)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ width: 32, height: 32, borderRadius: dsR.md, objectFit: "cover", display: "block", position: "absolute", inset: 0 }} />
             )}
             {tieneVideoJugable && (
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: miniaturaTarea(tarea.gif) ? "rgba(0,0,0,0.25)" : "transparent", borderRadius: dsR.md }}>
@@ -1468,7 +1468,7 @@ export function SelectorEjercicioReal({ ejercicios, bloque, titulo = "", soloMod
             style={{ minHeight: 56, padding: "6px 10px", paddingLeft: e.esVariante ? 24 : 10, borderRadius: 10, cursor: "pointer", display: "flex", alignItems: "center", gap: 10, marginBottom: 4, border: `1px solid ${marcado ? ds.accent : ds.border}`, background: marcado ? ds.accentSubtle : sel ? ds.border : "transparent", touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
                       >
             <div title={hayVideo ? "Ver vídeo" : undefined} onClick={(ev) => { if (!hayVideo) return; ev.stopPropagation(); setPrevisId((cur) => (cur === e.id ? null : e.id)); }} style={{ width: 44, height: 44, borderRadius: 8, background: "rgba(127,127,127,0.15)", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", color: hayVideo ? ds.accent : ds.inkMuted, fontSize: 13, cursor: hayVideo ? "pointer" : "default" }}>
-              {miniatura ? <img src={miniatura} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : hayVideo ? "▶" : ""}
+              {miniatura ? <img src={miniatura} alt="" onError={(ev) => { ev.currentTarget.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : hayVideo ? "▶" : ""}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
               <span style={{ color: e.esVariante ? ds.inkSecondary : ds.ink, fontSize: e.esVariante ? 12.5 : 13.5, lineHeight: 1.25, overflowWrap: "break-word" }}>
