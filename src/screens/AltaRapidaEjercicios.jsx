@@ -40,6 +40,9 @@ const escribirBorrador = (def, filas) => {
     /* sin almacenamiento: la tanda sigue funcionando, solo que no se recupera */
   }
 };
+// En el bloque Movilidad la zona corporal es siempre «Movilidad»: no se pregunta,
+// solo la región (cadera, rodilla…), que es opcional.
+const zonaEfectiva = (f) => (f.b === "Movilidad" ? "Movilidad" : f.z);
 const enlaceValido = (u) => !!extractYouTubeId(u) || esVideoDirecto(u);
 
 const etiquetaMono = { fontFamily: dsF.mono, fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase", color: ds.inkMuted, fontWeight: 600 };
@@ -83,7 +86,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
       vid: f.vid ? { file: null, nombreArchivo: f.vid.nombreArchivo, posterUrl: "", fase: "listo", p: 100, out: null, ext: "", poster: null, urlSubida: f.vid.urlSubida, error: "" } : null,
     }))
   );
-  const [def, setDef] = useState(borrador && borrador.def ? borrador.def : { b: "Fuerza", z: "", l: "" });
+  const [def, setDef] = useState(borrador && borrador.def ? borrador.def : { b: "Fuerza", z: "", l: "", region: "" });
   const [filas, setFilas] = useState(filasIniciales.current);
   const [nRecuperadas, setNRecuperadas] = useState(filasIniciales.current.length);
   const [lista, setLista] = useState("");
@@ -116,7 +119,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
     escribirBorrador(def, filas);
   }, [def, filas]);
 
-  const filaNueva = (extra) => ({ id: ++contRef.current, nombre: "", b: def.b, z: def.z, l: def.l, region: "", catId: catDefecto, base: "", url: "", c: {}, abierta: false, estado: "", vid: null, ...extra });
+  const filaNueva = (extra) => ({ id: ++contRef.current, nombre: "", b: def.b, z: def.z, l: def.l, region: def.region || "", catId: catDefecto, base: "", url: "", c: {}, abierta: false, estado: "", vid: null, ...extra });
 
   // ---------- Vídeos: optimizar de uno en uno y subir ----------
   const subirFila = async (id) => {
@@ -234,7 +237,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
   const filaOk = (f) => {
     const e = estadoNombre(f);
     if (e.k === "falta" || e.k === "mal") return false;
-    if (!f.z) return false;
+    if (!zonaEfectiva(f)) return false;
     if (f.vid && f.vid.fase !== "listo") return false;
     if (enlaceMal(f)) return false;
     return true;
@@ -261,7 +264,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
           bloque: f.b,
           categoria_preventiva_id: f.b === "Preventivo" ? f.catId : "",
           ejercicio_base_id: f.base || "",
-          tags_descriptivos: tagsDeZonaRegion(f.z, f.region),
+          tags_descriptivos: tagsDeZonaRegion(zonaEfectiva(f), f.region),
           sin_lateralidad: "",
           naturaleza: null,
           lateralidad: f.l || null,
@@ -324,7 +327,11 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
           <Selector etiqueta="Bloque" valor={def.b} onCambio={(v) => cambiarDef("b", v)} opciones={opcionesBloque} />
-          <Selector etiqueta="Zona corporal" valor={def.z} onCambio={(v) => cambiarDef("z", v)} opciones={opcionesZona} vacio="Elige la zona" />
+          {def.b === "Movilidad" ? (
+            <Selector etiqueta="Región" valor={def.region || ""} onCambio={(v) => cambiarDef("region", v)} opciones={TAGS_MOVILIDAD.map((t) => [t, t])} vacio="Sin especificar" />
+          ) : (
+            <Selector etiqueta="Zona corporal" valor={def.z} onCambio={(v) => cambiarDef("z", v)} opciones={opcionesZona} vacio="Elige la zona" />
+          )}
           <Selector etiqueta="Lateralidad" valor={def.l} onCambio={(v) => cambiarDef("l", v)} opciones={opcionesLat} vacio="Sin especificar" />
         </div>
       </div>
@@ -332,7 +339,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14, marginBottom: 14 }}>
         <div style={{ ...tarjeta, marginBottom: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           <h2 style={{ margin: 0, fontFamily: dsF.display, fontSize: 14, fontWeight: 700 }}>Desde vídeos</h2>
-          <p style={{ margin: 0, fontSize: 12, color: ds.inkSecondary }}>Elige varios vídeos del carrete. Se optimizan uno tras otro en el iPad mientras escribes los nombres; no cierres la pantalla.</p>
+          <p style={{ margin: 0, fontSize: 12, color: ds.inkSecondary }}>Elige varios vídeos del carrete. Se suben solos mientras escribes los nombres; no cierres la pantalla.</p>
           <Selector
             etiqueta="Vídeos"
             valor={modoVideo}
@@ -385,7 +392,7 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
         const ok = f.estado === "ok";
         const e = ok ? { t: "", k: "nuevo" } : estadoNombre(f);
         const v = f.vid;
-        const resumen = [f.b, f.z || "Falta la zona", f.l || "Sin lateralidad"].join(" · ");
+        const resumen = [f.b, f.b === "Movilidad" ? f.region || "Sin región" : f.z || "Falta la zona", f.l || "Sin lateralidad"].join(" · ");
         const errorVid = v && v.fase === "error";
         const puedeReintentar = errorVid && (v.urlSubida || (v.out || v.file).size <= LIMITE_VIDEO_BYTES);
         return (
@@ -470,8 +477,8 @@ export function AltaRapidaEjerciciosReal({ ejercicios, categorias, onGuardar, on
             {!ok && f.abierta && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
                 <Selector etiqueta="Bloque" valor={f.b} onCambio={(x) => cambiarFila(f.id, { b: x, c: { ...f.c, b: 1 } })} opciones={opcionesBloque} />
-                <Selector etiqueta="Zona corporal" valor={f.z} onCambio={(x) => cambiarFila(f.id, { z: x, region: x === "Movilidad" ? f.region : "", c: { ...f.c, z: 1 } })} opciones={opcionesZona} vacio="Elige la zona" />
-                {f.z === "Movilidad" && <Selector etiqueta="Región" valor={f.region} onCambio={(x) => cambiarFila(f.id, { region: x })} opciones={TAGS_MOVILIDAD.map((t) => [t, t])} vacio="Sin especificar" />}
+                {f.b !== "Movilidad" && <Selector etiqueta="Zona corporal" valor={f.z} onCambio={(x) => cambiarFila(f.id, { z: x, region: x === "Movilidad" ? f.region : "", c: { ...f.c, z: 1 } })} opciones={opcionesZona} vacio="Elige la zona" />}
+                {zonaEfectiva(f) === "Movilidad" && <Selector etiqueta="Región" valor={f.region} onCambio={(x) => cambiarFila(f.id, { region: x, c: { ...f.c, region: 1 } })} opciones={TAGS_MOVILIDAD.map((t) => [t, t])} vacio="Sin especificar" />}
                 <Selector etiqueta="Lateralidad" valor={f.l} onCambio={(x) => cambiarFila(f.id, { l: x, c: { ...f.c, l: 1 } })} opciones={opcionesLat} vacio="Sin especificar" />
                 {f.b === "Preventivo" && (
                   <label style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
